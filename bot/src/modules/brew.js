@@ -1,0 +1,147 @@
+// Brew ☕: what people are listening to (Discord status or a linked Brew account), the Brew library on this PC,
+// new Brew for Windows builds announced automatically, download links. Bug reports and requests are in reports.js.
+import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import crypto from 'node:crypto';
+import { B } from '../bear.js';
+import { db, settings, update } from '../db.js';
+import { config, isOwner } from '../config.js';
+import { embed, ok, fail, say, clock, cut, esc, num, ts, COLOR, sleep } from '../util.js';
+import { log } from '../log.js';
+import { scanLibrary, searchLibrary, libCount, libState } from '../library.js';
+
+const BREW_APP_ID = process.env.BREW_DISCORD_APP_ID || '1582530218105774205'; // Brew's Discord app (rich presence)
+const brewApi = async (p, o = {}) => {
+  const r = await fetch(config.brewUrl + p, { ...o, headers: { 'x-brew': '1', 'user-agent': 'bear-bot', ...(o.headers || {}) }, signal: AbortSignal.timeout(10e3) });
+  if (!r.ok) throw new Error(`Brew answered ${r.status}`);
+  return r.json();
+};
+
+// 1) Discord status (desktop Brew with the BrewPresence plugin, Brew for Windows, the iPhone app) 2) a linked Brew account
+export function brewActivity(member) {
+  const a = member?.presence?.activities?.find(x => x.applicationId === BREW_APP_ID || /^brew\b/i.test(x.name || ''));
+  if (!a) return null;
+  const big = a.assets?.largeImageURL?.({ size: 512 }) || null;
+  const start = a.timestamps?.start ? +a.timestamps.start : null, end = a.timestamps?.end ? +a.timestamps.end : null;
+  return { title: a.details || a.name, artist: (a.state || '').replace(/^by\s+/i, ''), album: a.assets?.largeText || '', cover: big, pos: start ? (Date.now() - start) / 1000 : null, dur: start && end ? (end - start) / 1000 : null, via: 'Discord status' };
+}
+async function linkedNow(userId) {
+  const l = db.get('SELECT * FROM brew_links WHERE user = ?', userId); if (!l) return null;
+  try {
+    const j = await brewApi('/api/presence', { headers: { authorization: 'Bearer ' + l.token } });
+    if (!j.now) return { idle: true, name: j.name };
+    const n = j.now, pos = n.paused ? n.pos : n.pos + (Date.now() - n.at) / 1000;
+    return { title: n.title, artist: n.artist, album: n.album, cover: n.cover, pos: Math.min(pos, n.duration || pos), dur: n.duration, paused: n.paused, via: `Brew · @${j.name}` };
+  } catch (e) { if (/401|403/.test(e.message)) db.run('DELETE FROM brew_links WHERE user = ?', userId); return null; }
+}
+function nowCard(user, n) {
+  const d = n.dur || 0, f = d && n.pos != null ? Math.min(16, Math.round(n.pos / d * 16)) : 0;
+  return embed(`**${esc(cut(n.title, 150))}**${n.artist ? `\n${esc(n.artist)}` : ''}${n.album && n.album !== n.title ? ` · *${esc(cut(n.album, 80))}*` : ''}${d ? `\n\n\`${clock(n.pos)}\` ${'▬'.repeat(f)}☕${'▬'.repeat(16 - f)} \`${clock(d)}\`` : ''}${n.paused ? '\n⏸️ paused' : ''}`,
+    { author: { name: `${user.username} is listening on Brew`, iconURL: user.displayAvatarURL() }, thumb: n.cover, color: COLOR.brown, footer: n.via });
+}
+let lastWin = null;
+async function checkBuilds(force = false) {
+  const j = await brewApi('/download/windows.json').catch(() => null); if (!j?.version) return null;
+  const prev = db.kvGet('brew:windows', null);
+  if (!prev) { db.kvSet('brew:windows', j.version); lastWin = j; return j; }
+  lastWin = j;
+  if (prev === j.version && !force) return j;
+  db.kvSet('brew:windows', j.version);
+  log.ok(`[brew] new Brew for Windows: ${j.version}`);
+  const card = embed(`**Brew for Windows ${j.version}** is out ☕\nOpen Brew and it updates by itself, or download it below.${j.size ? `\n-# ${(j.size / 1048576).toFixed(1)} MB` : ''}`, { title: '☕ new Brew update', color: COLOR.brown, time: true, url: config.brewUrl });
+  const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('download for Windows').setURL(j.url || `${config.brewUrl}/download/windows`), new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('cukees.com').setURL(config.brewUrl));
+  for (const g of B.client.guilds.cache.values()) {
+    const s = settings(g).brew; const ch = s.announceChannel && g.channels.cache.get(s.announceChannel); if (!ch?.isTextBased()) continue;
+    const m = await ch.send({ content: s.pingRole ? `<@&${s.pingRole}>` : undefined, embeds: [card], components: [row], allowedMentions: { roles: s.pingRole ? [s.pingRole] : [] } }).catch(() => null);
+    if (m?.crosspostable) m.crosspost().catch(() => { });
+  }
+  return j;
+}
+
+export function register() {
+  B.slash(new S().setName('brew').setDescription('Brew ☕ cukees\' music player')
+    .addSubcommand(s => s.setName('nowplaying').setDescription('What someone is listening to on Brew').addUserOption(o => o.setName('user').setDescription('Who (default: you)')))
+    .addSubcommand(s => s.setName('listening').setDescription('Everyone in this server listening on Brew right now'))
+    .addSubcommand(s => s.setName('link').setDescription('Link your Brew account so bear can see what you play'))
+    .addSubcommand(s => s.setName('unlink').setDescription('Unlink your Brew account'))
+    .addSubcommand(s => s.setName('download').setDescription('Get Brew'))
+    .addSubcommand(s => s.setName('search').setDescription('Search the Brew library on bear\'s PC').addStringOption(o => o.setName('query').setDescription('Song, artist or album').setRequired(true)))
+    .addSubcommand(s => s.setName('library').setDescription('About the Brew library bear can play'))
+    .addSubcommand(s => s.setName('setup').setDescription('Brew channels for this server (staff)')
+      .addChannelOption(o => o.setName('updates').setDescription('New Brew builds are posted here').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+      .addChannelOption(o => o.setName('reports').setDescription('/report bug reports go here').addChannelTypes(ChannelType.GuildText, ChannelType.GuildForum))
+      .addChannelOption(o => o.setName('requests').setDescription('/request feature requests go here').addChannelTypes(ChannelType.GuildText, ChannelType.GuildForum))
+      .addRoleOption(o => o.setName('ping').setDescription('Role pinged for new builds')))
+    .addSubcommand(s => s.setName('announce').setDescription('Post a Brew announcement everywhere it\'s set up (owner)').addStringOption(o => o.setName('text').setDescription('Text (\\n = new line)').setRequired(true).setMaxLength(3500)).addStringOption(o => o.setName('title').setDescription('Title').setMaxLength(200)))
+    .addSubcommand(s => s.setName('rescan').setDescription('Look for new songs in the Brew music folders (owner)')), async i => {
+    const sub = i.options.getSubcommand();
+    if (sub === 'nowplaying') {
+      const u = i.options.getUser('user') || i.user, m = i.guild ? await i.guild.members.fetch({ user: u.id, withPresences: true }).catch(() => null) : null;
+      await i.deferReply();
+      const n = brewActivity(m) || await linkedNow(u.id);
+      if (!n) return say(i, `${u.id === i.user.id ? 'You aren\'t' : `**${u.username}** isn't`} playing anything on Brew right now${db.get('SELECT 1 FROM brew_links WHERE user = ?', u.id) ? '' : `.\n-# turn on Discord status in Brew, or \`/brew link\` your account`}.`, { color: COLOR.info });
+      if (n.idle) return say(i, `**${u.username}** isn't playing anything on Brew right now.`, { color: COLOR.info });
+      return say(i, nowCard(u, n));
+    }
+    if (sub === 'listening') {
+      await i.deferReply();
+      const ms = await i.guild.members.fetch({ withPresences: true }).catch(() => i.guild.members.cache);
+      const on = [...ms.values()].map(m => [m, brewActivity(m)]).filter(([, a]) => a);
+      return say(i, embed(on.map(([m, a]) => `☕ ${m} · **${esc(cut(a.title, 60))}**${a.artist ? ` · ${esc(cut(a.artist, 40))}` : ''}`).join('\n') || 'Nobody here is listening on Brew right now.', { title: `listening on Brew · ${on.length}`, color: COLOR.brown }));
+    }
+    if (sub === 'link') {
+      const code = crypto.randomBytes(24).toString('base64url').replace(/[^A-Za-z0-9]/g, '').slice(0, 40).padEnd(40, 'b');
+      const url = `${config.brewUrl}/app?link=${code}`;
+      await say(i, { embeds: [embed(`1. press the button (sign in to Brew if it asks)\n2. that's it, come back here: bear sees it within a few seconds\n\n-# the link works once. bear only gets a "status" login: it can see what you're playing, nothing else.`, { title: '☕ link your Brew account', color: COLOR.brown })], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(url).setLabel('open Brew'))] }, { ephemeral: true });
+      for (let k = 0; k < 120; k++) {
+        await sleep(5000);
+        const r = await brewApi('/api/presence-link?code=' + code).catch(() => null);
+        if (r?.token) {
+          db.run('INSERT INTO brew_links (user, token, name, at) VALUES (?, ?, ?, ?) ON CONFLICT (user) DO UPDATE SET token = excluded.token, name = excluded.name, at = excluded.at', i.user.id, r.token, r.name || '', Date.now());
+          log.info(`[brew] ${i.user.tag} linked Brew account @${r.name}`);
+          return i.followUp({ embeds: [embed(`✅ linked to Brew as **@${esc(r.name)}**. try \`/brew nowplaying\` 🧸`, { color: COLOR.ok })], flags: 64 }).catch(() => { });
+        }
+      }
+      return i.followUp({ content: 'The Brew link timed out. Run `/brew link` again when you\'re ready.', flags: 64 }).catch(() => { });
+    }
+    if (sub === 'unlink') { const r = db.run('DELETE FROM brew_links WHERE user = ?', i.user.id); return r.changes ? ok(i, 'Unlinked. (You can also sign that session out in Brew → Settings → Sessions.)', { ephemeral: true }) : fail(i, 'You weren\'t linked.'); }
+    if (sub === 'download') {
+      const j = lastWin || await checkBuilds().catch(() => null);
+      return say(i, { embeds: [embed(`a cozy music player for your own music: synced lyrics, playlists, listening together, Discord status.\n\n**Windows:** ${j?.version ? `version ${j.version}` : 'from cukees.com'}\n**Web:** sign in on cukees.com\n**Help & ideas:** ${config.supportInvite}`, { title: '☕ get Brew', color: COLOR.brown })],
+        components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Windows').setURL(`${config.brewUrl}/download/windows`), new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('cukees.com').setURL(config.brewUrl), new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Discord').setURL(config.supportInvite))] });
+    }
+    if (sub === 'search') {
+      const rows = searchLibrary(i.options.getString('query'), 15);
+      return say(i, embed(rows.map(r => `🎵 **${esc(cut(r.title, 60))}**${r.artist ? ` · ${esc(cut(r.artist, 30))}` : ''}${r.album ? ` — *${esc(cut(r.album, 40))}*` : ''} \`${clock(r.duration)}\``).join('\n') || 'Nothing found.', { title: `Brew library · ${num(libCount())} songs`, footer: 'play one with /play song:', color: COLOR.brown }));
+    }
+    if (sub === 'library') {
+      const top = db.all('SELECT artist, COUNT(*) AS n FROM brew_tracks WHERE artist != \'\' GROUP BY artist ORDER BY n DESC LIMIT 8');
+      const hours = db.get('SELECT SUM(duration) AS d, SUM(size) AS s FROM brew_tracks');
+      return say(i, embed(config.brewDirs.length ? `**${num(libCount())}** songs · ${((hours.d || 0) / 3600).toFixed(1)} hours · ${((hours.s || 0) / 1073741824).toFixed(1)} GB\n${libState.at ? `last scan ${ts(libState.at)}` : 'scanning…'}\n\n**top artists**\n${top.map(t => `${esc(t.artist)} · ${t.n}`).join('\n') || '—'}\n\nplay anything with \`/play song:\` (whole albums and artists too)` : 'No music folders are set up. The owner adds them to `BREW_MUSIC_DIRS` in bear\'s .env file.', { title: '☕ Brew library', color: COLOR.brown }));
+    }
+    if (sub === 'setup') {
+      if (!i.member.permissions.has(P.ManageGuild) && !isOwner(i.user.id)) return fail(i, 'You need Manage Server.');
+      update(i.guild, s => { const u = i.options.getChannel('updates'), r = i.options.getChannel('reports'), q = i.options.getChannel('requests'), p = i.options.getRole('ping'); if (u) s.brew.announceChannel = u.id; if (r) s.brew.reportsChannel = r.id; if (q) s.brew.requestsChannel = q.id; if (p) s.brew.pingRole = p.id; });
+      const b = settings(i.guild).brew;
+      return ok(i, `**updates:** ${b.announceChannel ? `<#${b.announceChannel}>` : '—'}\n**bug reports:** ${b.reportsChannel ? `<#${b.reportsChannel}>` : '—'}\n**feature requests:** ${b.requestsChannel ? `<#${b.requestsChannel}>` : b.reportsChannel ? 'same as reports' : '—'}\n**ping:** ${b.pingRole ? `<@&${b.pingRole}>` : '—'}`);
+    }
+    if (!isOwner(i.user.id)) return fail(i, 'Only bear\'s owner can do that.');
+    if (sub === 'rescan') { await i.deferReply({ flags: 64 }); const r = await scanLibrary(); return say(i, `☕ ${num(r.count)} songs in the library.`, { ephemeral: true }); }
+    if (sub === 'announce') {
+      await i.deferReply({ flags: 64 }); let n = 0;
+      const card = embed(i.options.getString('text').replace(/\\n/g, '\n'), { title: i.options.getString('title') || '☕ Brew', color: COLOR.brown, time: true });
+      for (const g of B.client.guilds.cache.values()) { const s = settings(g).brew, ch = s.announceChannel && g.channels.cache.get(s.announceChannel); if (ch?.isTextBased()) { const m = await ch.send({ content: s.pingRole ? `<@&${s.pingRole}>` : undefined, embeds: [card], allowedMentions: { roles: s.pingRole ? [s.pingRole] : [] } }).catch(() => null); if (m) { n++; if (m.crosspostable) m.crosspost().catch(() => { }); } } }
+      return say(i, `Posted in ${n} server${n === 1 ? '' : 's'}.`, { ephemeral: true });
+    }
+  });
+
+  B.every(10 * 60e3, () => checkBuilds(), 'brew builds');
+  if (config.brewDirs.length) { setTimeout(() => scanLibrary(), 8000); B.every(6 * 3600e3, () => scanLibrary(), 'brew library'); }
+
+  B.cmd('brew', 'brew — Brew status: latest Windows build, library size, linked accounts', async () => {
+    const j = await checkBuilds().catch(() => null);
+    return `Brew for Windows: ${j?.version || '?'}\nlibrary: ${libCount()} songs in ${config.brewDirs.length} folder(s)${libState.scanning ? ' (scanning)' : ''}\nlinked Brew accounts: ${db.get('SELECT COUNT(*) AS n FROM brew_links').n}`;
+  });
+  B.cmd('rescan', 'rescan — rescan the Brew music folders', async () => { const r = await scanLibrary(); return `${r.count} songs`; });
+  B.cmd('announce-build', 'announce-build — post the current Brew for Windows build everywhere (even if it was posted before)', async () => { const j = await checkBuilds(true); return j ? `announced ${j.version}` : 'Brew didn\'t answer'; });
+}
+export { checkBuilds };

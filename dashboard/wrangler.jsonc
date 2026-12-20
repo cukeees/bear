@@ -1,0 +1,10 @@
+// bear.cukees.com: deploy with `npx wrangler deploy` from this folder (or let Claude do it with the Cloudflare connector)
+{
+  "name": "bear",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "routes": [{ "pattern": "bear.cukees.com", "custom_domain": true }],
+  "d1_databases": [{ "binding": "DB", "database_name": "bear", "database_id": "cb3edfc8-458d-4eda-94da-b19c233732e8" }],
+  "observability": { "enabled": true }
+}

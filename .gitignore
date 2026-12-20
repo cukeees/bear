@@ -1,0 +1,7 @@
+node_modules/
+bot/.env
+bot/data/
+bot/data-check/
+bot/assets/avatar.png
+.wrangler/
+*.log
