@@ -43,6 +43,7 @@ Server admins (people with Manage Server) can log in with `/dashboard` too. They
 
 - `/config quicksetup` makes a private `#bear-logs` channel and turns on protection (automod, anti-raid) and levels.
 - `/brew setup` (in discord.gg/cukees): the channel for **new Brew builds** (posted automatically when a new Windows build is on cukees.com), plus the channels for **/report** bug reports and **/request** feature requests. Reports from any server land there, and your team answers with buttons. The person gets a DM when the status changes.
+- `/brew connect` (owner, once): links bear with Brew. Press **open Brew**, sign in as yourself, press **Connect bear**. From then on every `/report` and `/request` also lands in Brew → **Members → Support**; ticking one there marks it done in Discord and DMs the person, and your team's buttons in Discord tick it in Brew. Messages from cukees.com/support stay private and never go to Discord. (`brew-connect` in the dashboard terminal does the same.)
 - Then whatever you like: `/welcome set`, `/verify`, `/rolepanel create`, `/ticket panel`, `/starboard`, `/suggestions channel`, `/tempvoice setup`, `/counting`, `/birthday setup`, `/levels reward`…
 - `/help` shows everything.
 
@@ -55,14 +56,27 @@ Server admins (people with Manage Server) can log in with `/dashboard` too. They
 - **Quality:** bear sends Opus at the voice channel's bitrate. Set your channel's bitrate to the maximum (Edit Channel → Bitrate: 96 kbps normally, up to 384 kbps with boosts). Volume 100% means the file goes through untouched.
 - YouTube and Spotify links don't work, on purpose: they break all the time and go against YouTube's rules. Upload the file or add it to your Brew folder.
 
-## 7. Keep it running
+## 7. Name, picture, banner and bio
+
+All of these live on bear's app in the [Discord Developer Portal](https://discord.com/developers/applications) → **bear**:
+- **General Information → Description**: the bio ("About Me" on bear's profile), up to 400 characters.
+- **Bot → Username, Icon, Banner**: the name, avatar and banner.
+
+Or let bear do it on its next start:
+- **banner:** put a picture called `banner.png` (or `.jpg`/`.gif`, at least 680×240) in `bot\assets`.
+- **bio:** write it after `BIO=` in `bot\.env` (`\n` starts a new line).
+- **avatar:** replace `bot\assets\avatar.png`.
+
+Then close and reopen `start-bear.bat`. bear only changes them when they're different from last time.
+
+## 8. Keep it running
 
 - `autostart-on.bat`: bear starts (minimised) every time you log in to Windows. `autostart-off.bat` undoes it.
 - If bear crashes, `start-bear.bat` restarts it after 5 seconds by itself.
 - `update.bat` gets the newest version.
 - Close the window to stop bear.
 
-## 8. Moving to 24/7 hosting later
+## 9. Moving to 24/7 hosting later
 
 bear runs anywhere Node runs. When you want it online while your PC is off:
 

@@ -6,6 +6,7 @@ import { isOwner } from './config.js';
 
 export const B = {
   client: null,
+  userInstall: true,          // off when Discord refused to let bear be added to people's own accounts
   commands: new Collection(), // name → { data, run, auto, owner }
   menus: new Collection(),    // context menus
   handlers: { button: [], select: [], modal: [] },
@@ -23,7 +24,7 @@ export const B = {
       this.commands.set(o.group, { data: { name: o.group, description: g.description, toJSON: json }, group: g, owner: false });
       return this;
     }
-    this.commands.set(data.name, { data, run, auto: o.auto, owner: !!o.owner }); return this;
+    this.commands.set(data.name, { data, run, auto: o.auto, owner: !!o.owner, anywhere: !!o.anywhere }); return this;
   },
   menu(data, run) { this.menus.set(data.name, { data, run }); return this; },
   button(prefix, fn) { this.handlers.button.push([prefix, fn]); return this; },
@@ -47,7 +48,7 @@ export const B = {
         const c = this.commands.get(i.commandName);
         if (!c) return;
         if (c.owner && !isOwner(i.user.id)) return fail(i, 'Only bear\'s owner can use this.');
-        if (!i.inGuild() && c.data.toJSON().dm_permission !== true) return fail(i, 'Use this in a server.');
+        if (!c.anywhere && !i.inGuild() && c.data.toJSON().dm_permission !== true) return fail(i, 'Use this in a server.');
         if (c.group) return await c.group.subs.get(i.options.getSubcommand())?.run(i);
         return await c.run(i);
       }
@@ -70,9 +71,10 @@ export const B = {
 
   // everything that gets sent to Discord as commands
   commandJSON() {
-    // guild-only unless a command allows DMs; installed to servers (not to user profiles)
-    const fix = j => { j.contexts = j.dm_permission === true ? [0, 1] : [0]; j.integration_types = [0]; delete j.dm_permission; return j; };
-    return [...this.commands.values()].map(c => fix(structuredClone(c.data.toJSON()))).concat([...this.menus.values()].map(m => fix(m.data.toJSON())));
+    // guild-only unless a command allows DMs; installed to servers. "anywhere" commands (/np) can also be added to your own
+    // Discord account: then they work in every server, in DMs and in group chats, also where bear isn't a member
+    const fix = (j, anywhere) => { j.contexts = anywhere ? [0, 1, 2] : j.dm_permission === true ? [0, 1] : [0]; j.integration_types = anywhere && this.userInstall ? [0, 1] : [0]; delete j.dm_permission; return j; };
+    return [...this.commands.values()].map(c => fix(structuredClone(c.data.toJSON()), c.anywhere)).concat([...this.menus.values()].map(m => fix(m.data.toJSON(), false)));
   },
 };
 export { ApplicationCommandType };

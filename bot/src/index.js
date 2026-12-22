@@ -42,6 +42,13 @@ B.syncCommands = async (force = false) => {
 client.once(Events.ClientReady, async c => {
   log.ok(`🧸 ${c.user.tag} is online in ${c.guilds.cache.size} server${c.guilds.cache.size === 1 ? '' : 's'}`);
   if (!config.owners.length) log.warn('OWNER_IDS is empty in .env: nobody can use owner commands or the full dashboard.');
+  // /np follows you into any server: that needs bear's application to allow being added to a person's account ("user
+  // install"). bear switches it on by itself, once; the switch is also in the Developer Portal → Installation.
+  try {
+    const app = await c.rest.get('/applications/@me'), types = app.integration_types_config || {};
+    if (!types['1']) { await c.rest.patch('/applications/@me', { body: { integration_types_config: { 0: types['0'] || {}, 1: { oauth2_install_params: { scopes: ['applications.commands'], permissions: '0' } } } } }); log.ok('bear can now be added to your own Discord account'); }
+    log.info(`use /np in any server: https://discord.com/oauth2/authorize?client_id=${app.id}&integration_type=1&scope=applications.commands`);
+  } catch (e) { B.userInstall = false; log.warn('/np only works where bear is a member: turn on "User Install" in the Developer Portal → Installation, then restart bear.', e.message); }
   await B.syncCommands().catch(e => log.error('could not send the commands to Discord:', e.message));
   // the avatar from assets/avatar.png, once (Discord limits how often it can change)
   try {
@@ -50,6 +57,21 @@ client.once(Events.ClientReady, async c => {
       if (db.kvGet('avatar:hash') !== h) { await c.user.setAvatar(buf); db.kvSet('avatar:hash', h); log.ok('avatar updated'); }
     }
   } catch (e) { log.warn('could not set the avatar (Discord allows only a few changes per hour):', e.message); }
+  // the banner from assets/banner.png (or .jpg/.gif), once per new picture
+  try {
+    const f = ['png', 'jpg', 'jpeg', 'gif', 'webp'].map(x => config.bannerFile.replace(/\.\w+$/, '.' + x)).find(x => fs.existsSync(x));
+    if (f) {
+      const buf = fs.readFileSync(f), h = crypto.createHash('sha1').update(buf).digest('hex');
+      if (db.kvGet('banner:hash') !== h) { await c.user.setBanner(buf); db.kvSet('banner:hash', h); log.ok('banner updated'); }
+    }
+  } catch (e) { log.warn('could not set the banner:', e.message); }
+  // the bio ("About Me" on bear's profile) from BIO= in .env; \n is a new line
+  try {
+    if (config.bio) {
+      const bio = config.bio.replace(/\\n/g, '\n').slice(0, 400);
+      if (db.kvGet('bio') !== bio) { await c.application.edit({ description: bio }); db.kvSet('bio', bio); log.ok('bio updated'); }
+    }
+  } catch (e) { log.warn('could not set the bio:', e.message); }
   c.user.setActivity({ name: 'cookies 🍪 · /help', type: ActivityType.Custom, state: '🧸 /help · cukees.com' });
   dash.start();
 });

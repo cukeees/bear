@@ -18,6 +18,8 @@ export const config = {
   supportInvite: process.env.SUPPORT_INVITE || 'https://discord.gg/cukees',
   dataDir: path.resolve(ROOT, process.env.DATA_DIR || 'data'),
   avatarFile: path.resolve(ROOT, process.env.AVATAR_FILE || 'assets/avatar.png'),
+  bannerFile: path.resolve(ROOT, process.env.BANNER_FILE || 'assets/banner.png'),
+  bio: (process.env.BIO || '').trim(),
   maxUploadMB: Number(process.env.MAX_UPLOAD_MB || 200),
 };
 

@@ -2,7 +2,7 @@
 
 An all-in-one Discord bot by [cukees](https://cukees.com): moderation, automod, logs, welcome, self roles, tickets, levels, economy, giveaways, music and Brew ☕. Server settings live on the web dashboard at **[bear.cukees.com](https://bear.cukees.com)**.
 
-**96 slash commands · 225 with subcommands · 4 right-click actions · 27 dashboard terminal commands**
+**97 slash commands · 227 with subcommands · 4 right-click actions · 29 dashboard terminal commands**
 
 | | |
 |---|---|
@@ -16,7 +16,7 @@ An all-in-one Discord bot by [cukees](https://cukees.com): moderation, automod, 
 | 🎉 **community** | giveaways, Discord polls, suggestions with votes and staff answers, starboard, reminders (repeating), scheduled messages, birthdays (with role), AFK |
 | 🧰 **channels** | tags, auto-responders, sticky messages, join-to-create voice rooms, counting, auto-threads, auto-publish, media-only, auto-reactions |
 | 🎵 **music** | **upload an mp3/m4a/wav/flac and it plays in VC** at the channel's full bitrate (ffmpeg → Opus, no extra re-encoding steps); Brew library search incl. whole albums/artists; direct links; queue, loop, shuffle, seek, volume, buttons, 24/7 mode, DJ role |
-| ☕ **Brew** | `/brew nowplaying` (Discord status or a linked Brew account), who's listening, new Brew for Windows builds announced automatically, `/report` + `/request` with a status workflow, library search, download links |
+| ☕ **Brew** | **`/np` shows what you're playing in any server, DM or group chat** (add bear to your own Discord account, link Brew once), `/brew nowplaying` (Discord status or a linked Brew account), who's listening, new Brew for Windows builds announced automatically, `/report` + `/request` with a status workflow that lands in Brew's support inbox (`/brew connect`), library search, download links |
 | 🧰 **tools** | help, ping, about, info cards (user, server, role, channel, members, avatar, banner, first message), emoji steal/big, snipe, embed builder, say, calculator, timestamps, colors, weather, bookmarks, report-to-mods |
 | 🎲 **fun** | `/fun` 8ball, dice, rps, choose, rate, ship, jokes, would-you-rather, truth/dare, trivia, tic-tac-toe, mock, clap, emojify… plus `/hug`, `/pat`, `/cookie` |
 
