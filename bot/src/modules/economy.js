@@ -1,8 +1,9 @@
-// Economy with cookies 🍪 (pretend money, per server): daily, work, beg, pay, bank, rob, gamble, shop with roles.
+// Economy with cookies 🍪 (pretend money, per server): daily, work, pay, bank, rob, gamble, shop with roles.
 import { SlashCommandBuilder as S, PermissionFlagsBits as P } from 'discord.js';
 import { B } from '../bear.js';
 import { db, settings, J } from '../db.js';
-import { embed, ok, fail, say, num, rand, pick, dur, COLOR } from '../util.js';
+import { embed, ok, fail, say, num, rand, pick, dur, COLOR, giveable } from '../util.js';
+import { startBlackjack } from './games.js';
 
 const acct = (g, u) => { db.run('INSERT OR IGNORE INTO econ (guild, user) VALUES (?, ?)', g, u); return db.get('SELECT * FROM econ WHERE guild = ? AND user = ?', g, u); };
 const add = (g, u, wallet = 0, bank = 0) => { acct(g, u); db.run('UPDATE econ SET wallet = wallet + ?, bank = bank + ? WHERE guild = ? AND user = ?', wallet, bank, g, u); };
@@ -30,12 +31,6 @@ export function register() {
     const e = settings(i.guild).economy, got = rand(e.workMin, e.workMax);
     db.run('UPDATE econ SET wallet = wallet + ?, work = ? WHERE guild = ? AND user = ?', got, Date.now(), i.guild.id, i.user.id);
     ok(i, `You ${pick(JOBS)} and earned **${num(got)}** ${cur(i.guild)}`);
-  });
-  const begCd = new Map();
-  B.slash(new S().setName('beg').setDescription('Ask the bear for a few cookies'), async i => {
-    if (!on(i)) return; const k = i.guild.id + i.user.id; if (Date.now() - (begCd.get(k) || 0) < 60e3) return fail(i, 'The bear needs a minute.'); begCd.set(k, Date.now());
-    if (Math.random() < 0.35) return say(i, pick(['the bear stares at you. no cookies today.', 'the bear is asleep. shh.', 'the bear ate them all. sorry.']), { color: COLOR.info });
-    const got = rand(5, 40); add(i.guild.id, i.user.id, got); ok(i, `The bear gives you **${got}** ${cur(i.guild)} 🧸`);
   });
   B.slash(new S().setName('pay').setDescription('Give someone cookies').addUserOption(o => o.setName('user').setDescription('Who').setRequired(true)).addStringOption(o => o.setName('amount').setDescription('Number, half or all').setRequired(true)), async i => {
     if (!on(i)) return; const u = i.options.getUser('user'); if (u.bot || u.id === i.user.id) return fail(i, 'Pick someone else.');
@@ -65,9 +60,10 @@ export function register() {
   B.slash(new S().setName('gamble').setDescription('Games with your cookies')
     .addSubcommand(s => s.setName('coinflip').setDescription('Double or nothing').addStringOption(o => o.setName('amount').setDescription('Bet').setRequired(true)).addStringOption(o => o.setName('side').setDescription('heads or tails').setRequired(true).addChoices({ name: 'heads', value: 'heads' }, { name: 'tails', value: 'tails' })))
     .addSubcommand(s => s.setName('slots').setDescription('Spin the slots').addStringOption(o => o.setName('amount').setDescription('Bet').setRequired(true)))
+    .addSubcommand(s => s.setName('blackjack').setDescription('Get closer to 21 than the bear').addStringOption(o => o.setName('amount').setDescription('Bet').setRequired(true)))
     .addSubcommand(s => s.setName('dice').setDescription('Roll higher than the bear').addStringOption(o => o.setName('amount').setDescription('Bet').setRequired(true))), async i => {
     if (!on(i)) return; const sub = i.options.getSubcommand(), a = acct(i.guild.id, i.user.id), n = amount(i.options.getString('amount'), a.wallet), c = cur(i.guild);
-    if (!bet(i, n)) return;
+    if (!bet(i, n)) return; if (sub === 'blackjack') return startBlackjack(i, n);
     if (sub === 'coinflip') { const r = Math.random() < 0.5 ? 'heads' : 'tails', win = r === i.options.getString('side'); add(i.guild.id, i.user.id, win ? n : -n); return say(i, `🪙 **${r}**: you ${win ? `won **${num(n)}**` : `lost **${num(n)}**`} ${c}`, { color: win ? COLOR.ok : COLOR.bad }); }
     if (sub === 'dice') { const me = rand(1, 6) + rand(1, 6), bear = rand(1, 6) + rand(1, 6), d = me > bear ? n : me < bear ? -n : 0; add(i.guild.id, i.user.id, d); return say(i, `🎲 You **${me}** · bear **${bear}**: ${d > 0 ? `won **${num(n)}**` : d < 0 ? `lost **${num(n)}**` : 'a tie, no change'} ${c}`, { color: d > 0 ? COLOR.ok : d < 0 ? COLOR.bad : COLOR.info }); }
     const icons = ['🍪', '🧸', '🍒', '💖', '☕', '⭐'], r = [pick(icons), pick(icons), pick(icons)];
@@ -85,7 +81,7 @@ export function register() {
     .addSubcommand(s => s.setName('give').setDescription('Give or take cookies (staff)').addUserOption(o => o.setName('user').setDescription('Who').setRequired(true)).addIntegerOption(o => o.setName('amount').setDescription('Negative takes').setRequired(true))), async i => {
     if (!on(i)) return; const sub = i.options.getSubcommand(), c = cur(i.guild), staff = i.member.permissions.has(P.ManageGuild);
     if (['add', 'remove', 'give'].includes(sub) && !staff) return fail(i, 'Staff only (Manage Server).');
-    if (sub === 'add') { db.run('INSERT INTO shop (guild, name, price, role, description) VALUES (?, ?, ?, ?, ?)', i.guild.id, i.options.getString('name'), i.options.getInteger('price'), i.options.getRole('role')?.id || null, i.options.getString('description') || ''); return ok(i, 'Item added.'); }
+    if (sub === 'add') { const r = i.options.getRole('role'), no = r && giveable(i.member, r); if (no) return fail(i, `${no}.`); db.run('INSERT INTO shop (guild, name, price, role, description) VALUES (?, ?, ?, ?, ?)', i.guild.id, i.options.getString('name'), i.options.getInteger('price'), i.options.getRole('role')?.id || null, i.options.getString('description') || ''); return ok(i, 'Item added.'); }
     if (sub === 'remove') { db.run('DELETE FROM shop WHERE guild = ? AND id = ?', i.guild.id, i.options.getInteger('id')); return ok(i, 'Item removed.'); }
     if (sub === 'give') { add(i.guild.id, i.options.getUser('user').id, i.options.getInteger('amount')); return ok(i, `${i.options.getInteger('amount') >= 0 ? 'Gave' : 'Took'} ${num(Math.abs(i.options.getInteger('amount')))} ${c}.`); }
     if (sub === 'list') { const items = db.all('SELECT * FROM shop WHERE guild = ? ORDER BY price', i.guild.id); return say(i, embed(items.map(x => `\`#${x.id}\` **${x.name}** · ${num(x.price)} ${c}${x.role ? ` · gives <@&${x.role}>` : ''}${x.description ? `\n> ${x.description}` : ''}`).join('\n') || 'The shop is empty. Staff can add items with `/shop add`.', { title: '🛍️ shop' })); }

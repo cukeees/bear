@@ -1,11 +1,12 @@
 // Channel helpers: tags, auto-responders, sticky messages, join-to-create voice rooms, counting, and channel rules
 // (auto-threads, auto-publish in announcement channels, media-only channels, auto-reactions).
-import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType } from 'discord.js';
+import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { B } from '../bear.js';
 import { db, settings, update } from '../db.js';
 import { embed, ok, fail, say, cut, fill, COLOR, isMod } from '../util.js';
 
 const stickyBusy = new Set();
+const roomRows = () => [new ActionRowBuilder().addComponents([['lock', '🔒', 'lock'], ['hide', '🙈', 'hide'], ['name', '✏️', 'rename'], ['limit', '👥', 'limit'], ['claim', '👑', 'claim']].map(([id, e, l]) => new ButtonBuilder().setCustomId('room:' + id).setEmoji(e).setLabel(l).setStyle(ButtonStyle.Secondary)))];
 
 export function register() {
   /* tags */
@@ -55,19 +56,41 @@ export function register() {
     const cat = i.options.getChannel('category');
     const hub = await i.guild.channels.create({ name: '➕ join to create', type: ChannelType.GuildVoice, parent: cat?.id || null });
     update(i.guild, s => { s.tempvoice.hub = hub.id; s.tempvoice.category = cat?.id || null; const n = i.options.getString('name'); if (n) s.tempvoice.name = n; });
-    ok(i, `Done: joining ${hub} makes a room. The owner can rename it, set a limit and kick people with normal Discord tools.`);
+    ok(i, `Done: joining ${hub} makes a room. Its owner gets buttons to lock, hide, rename and limit it.`);
   });
   B.on('voiceStateUpdate', async (a, b) => {
     const g = b.guild, s = settings(g).tempvoice;
     if (s.hub && b.channelId === s.hub && b.member && !b.member.user.bot) {
       const room = await g.channels.create({ name: fill(s.name, b.member).slice(0, 100), type: ChannelType.GuildVoice, parent: s.category || b.channel.parentId, bitrate: Math.min(g.maximumBitrate, 96000),
         permissionOverwrites: [{ id: b.member.id, allow: [P.ManageChannels, P.MoveMembers, P.MuteMembers, P.Connect, P.ManageRoles] }] }).catch(() => null);
-      if (room) { db.run('INSERT INTO tempvc (channel, guild, owner) VALUES (?, ?, ?)', room.id, g.id, b.member.id); await b.setChannel(room).catch(() => { }); }
+      if (room) { db.run('INSERT INTO tempvc (channel, guild, owner) VALUES (?, ?, ?)', room.id, g.id, b.member.id); await b.setChannel(room).catch(() => { }); if (s.panel) await room.send({ content: `${b.member}`, embeds: [embed('this room is yours. it disappears when everyone has left 🧸', { title: '🔊 your room' })], components: roomRows(), allowedMentions: { users: [b.member.id] } }).catch(() => { }); }
     }
     if (a.channelId && a.channelId !== b.channelId) {
       const t = db.get('SELECT * FROM tempvc WHERE channel = ?', a.channelId);
       if (t && a.channel && a.channel.members.filter(m => !m.user.bot).size === 0) { db.run('DELETE FROM tempvc WHERE channel = ?', a.channelId); await a.channel.delete('empty voice room').catch(() => { }); }
     }
+  });
+
+  B.button('room', async (i, act) => {
+    const t = db.get('SELECT * FROM tempvc WHERE channel = ?', i.channelId), ch = i.channel; if (!t) return fail(i, 'This isn\'t a bear room.');
+    if (act === 'claim') {
+      if (t.owner === i.user.id) return fail(i, 'It\'s already your room.'); if (ch.members.has(t.owner)) return fail(i, 'The owner is still here.'); if (!ch.members.has(i.user.id)) return fail(i, 'Join the room first.');
+      await i.deferReply();
+      await ch.permissionOverwrites.delete(t.owner).catch(() => { }); await ch.permissionOverwrites.edit(i.user.id, { ManageChannels: true, MoveMembers: true, MuteMembers: true, Connect: true, ViewChannel: true });
+      db.run('UPDATE tempvc SET owner = ? WHERE channel = ?', i.user.id, ch.id); return ok(i, `${i.user} owns this room now.`);
+    }
+    if (t.owner !== i.user.id && !isMod(i.member, P.ManageChannels)) return fail(i, 'Only the owner of this room can do that.');
+    if (act === 'name' || act === 'limit') return i.showModal(new ModalBuilder().setCustomId('room:' + act).setTitle(act === 'name' ? 'rename the room' : 'how many people fit').addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('v').setLabel(act === 'name' ? 'new name' : '0 = no limit, up to 99').setStyle(TextInputStyle.Short).setMaxLength(act === 'name' ? 90 : 2).setRequired(true))));
+    const k = act === 'lock' ? 'Connect' : 'ViewChannel', all = i.guild.roles.everyone, off = ch.permissionOverwrites.cache.get(all.id)?.deny.has(P[k]);
+    await i.deferReply(); await ch.permissionOverwrites.edit(t.owner, { [k]: true }); await ch.permissionOverwrites.edit(i.client.user.id, { [k]: true, ManageChannels: true }).catch(() => { }); await ch.permissionOverwrites.edit(all, { [k]: off ? null : false });
+    ok(i, act === 'lock' ? off ? '🔓 Everyone can join again.' : '🔒 Locked: nobody new can join.' : off ? '👀 Everyone can see the room again.' : '🙈 Hidden: only people inside see it.');
+  });
+  B.modal('room', async (i, act) => {
+    const t = db.get('SELECT * FROM tempvc WHERE channel = ?', i.channelId); if (!t || t.owner !== i.user.id && !isMod(i.member, P.ManageChannels)) return fail(i, 'Only the owner of this room can do that.');
+    const v = i.fields.getTextInputValue('v').trim();
+    if (act === 'limit') { const n = parseInt(v, 10); if (!(n >= 0 && n <= 99)) return fail(i, 'Give a number from 0 to 99.'); await i.channel.setUserLimit(n); return ok(i, n ? `Up to ${n} people.` : 'No limit.'); }
+    await i.deferReply(); // Discord allows two renames in 10 minutes and makes the third one wait
+    const done = await Promise.race([i.channel.setName(v).then(() => true), new Promise(r => setTimeout(r, 6000, false))]); ok(i, done ? `Renamed to **${cut(v, 90)}**.` : 'Discord only allows two renames every 10 minutes. It will change by itself in a few minutes.');
   });
 
   /* counting */

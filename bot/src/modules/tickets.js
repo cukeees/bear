@@ -42,6 +42,7 @@ async function close(i, reason) {
   setTimeout(() => i.channel.delete('ticket closed').catch(() => { }), 5000);
 }
 
+export const postTicketPanel = (ch, text) => ch.send({ embeds: [embed(text || 'need help? press the button and a private channel opens with the team 🧸', { title: '🎫 support', color: COLOR.pink })], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('tk:open').setLabel('open a ticket').setEmoji('🎫').setStyle(ButtonStyle.Primary))] });
 export function register() {
   B.slash(new S().setName('ticket').setDescription('Support tickets')
     .addSubcommand(s => s.setName('panel').setDescription('Post a "open a ticket" panel here (staff)').addStringOption(o => o.setName('text').setDescription('Text on the panel').setMaxLength(1500)))
@@ -60,7 +61,7 @@ export function register() {
       const t = settings(i.guild).tickets; return ok(i, `Staff: ${t.staffRole ? `<@&${t.staffRole}>` : '—'} · category: ${t.category ? `<#${t.category}>` : '—'} · transcripts: ${t.logChannel ? `<#${t.logChannel}>` : '—'}`);
     }
     if (sub === 'panel') {
-      await i.channel.send({ embeds: [embed(i.options.getString('text') || 'need help? press the button and a private channel opens with the team 🧸', { title: '🎫 support', color: COLOR.pink })], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('tk:open').setLabel('open a ticket').setEmoji('🎫').setStyle(ButtonStyle.Primary))] });
+      await postTicketPanel(i.channel, i.options.getString('text'));
       return ok(i, 'Ticket panel posted.', { ephemeral: true });
     }
     if (sub === 'open') return open(i, i.options.getString('topic'));

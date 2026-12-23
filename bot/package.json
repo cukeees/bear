@@ -1,9 +1,9 @@
 {
   "name": "bear",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "bear — an all-in-one Discord bot by cukees: moderation, automod, logs, welcome, roles, tickets, levels, economy, giveaways, music (upload a file and it plays in VC) and Brew.",
   "type": "module",
-  "main": "src/index.js",
+  "main": "index.js",
   "private": true,
   "license": "MIT",
   "engines": { "node": ">=22.13.0" },

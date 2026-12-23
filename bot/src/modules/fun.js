@@ -22,7 +22,7 @@ const TRIVIA = [
 const actions = { hug: ['hugs', '🫂'], pat: ['pats', '🤲'], boop: ['boops', '👉'], slap: ['slaps', '🖐️'] };
 const hash = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 
-const TOP = new Set(['hug', 'pat', 'cookie']);
+const TOP = new Set(['cookie']);
 const slash = (d, run) => B.slash(d, run, TOP.has(d.name) ? {} : { group: 'fun', groupDescription: 'Fun & games: 8ball, dice, ship, trivia, tic-tac-toe and more' });
 
 export function register() {
@@ -66,8 +66,6 @@ export function register() {
     const u = i.options.getUser('user'), k = `cookies:${u.id}`, n = (db.kvGet(k, 0) || 0) + 1; db.kvSet(k, n);
     say(i, `🍪 ${i.user} gave ${u} a cookie! they have **${n}** cookie${n === 1 ? '' : 's'} from people now.`);
   });
-  slash(new S().setName('howgay').setDescription('The gay-o-meter (just for fun)').addUserOption(o => o.setName('user').setDescription('Who')), i => { const u = i.options.getUser('user') || i.user; say(i, `🏳️‍🌈 ${u.username} is **${hash(u.id + 'g') % 101}%** gay`); });
-  slash(new S().setName('pp').setDescription('The pp size machine').addUserOption(o => o.setName('user').setDescription('Who')), i => { const u = i.options.getUser('user') || i.user; say(i, `${u.username}'s pp\n8${'='.repeat(hash(u.id + 'p') % 16)}D`); });
   slash(new S().setName('mock').setDescription('mAkE tExT lIkE tHiS').addStringOption(o => o.setName('text').setDescription('Text').setRequired(true).setMaxLength(1000)), i => say(i, [...i.options.getString('text')].map((c, k) => k % 2 ? c.toUpperCase() : c.toLowerCase()).join('')));
   slash(new S().setName('reverse').setDescription('txet esreveR').addStringOption(o => o.setName('text').setDescription('Text').setRequired(true).setMaxLength(1000)), i => say(i, [...i.options.getString('text')].reverse().join('')));
   slash(new S().setName('clap').setDescription('put 👏 claps 👏 between 👏 words').addStringOption(o => o.setName('text').setDescription('Text').setRequired(true).setMaxLength(800)), i => say(i, i.options.getString('text').split(/\s+/).join(' 👏 ')));

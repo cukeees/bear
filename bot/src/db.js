@@ -34,11 +34,19 @@ CREATE TABLE IF NOT EXISTS tempvc (channel TEXT PRIMARY KEY, guild TEXT, owner T
 CREATE TABLE IF NOT EXISTS invites (guild TEXT, user TEXT, inviter TEXT, code TEXT, at INTEGER, PRIMARY KEY (guild, user));
 CREATE TABLE IF NOT EXISTS scheduled (id INTEGER PRIMARY KEY AUTOINCREMENT, guild TEXT, channel TEXT, text TEXT, at INTEGER, every INTEGER DEFAULT 0, author TEXT);
 CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, guild TEXT, user TEXT, author TEXT, text TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS bakes (guild TEXT, user TEXT, kind INTEGER, n INTEGER, PRIMARY KEY (guild, user, kind));
+CREATE TABLE IF NOT EXISTS words (user TEXT PRIMARY KEY, day TEXT, guesses TEXT, done INTEGER, streak INTEGER, shared INTEGER);
+CREATE TABLE IF NOT EXISTS bets (id TEXT PRIMARY KEY, guild TEXT, user TEXT, n INTEGER);
+CREATE TABLE IF NOT EXISTS xpday (guild TEXT, user TEXT, day TEXT, xp INTEGER DEFAULT 0, PRIMARY KEY (guild, user, day));
+CREATE TABLE IF NOT EXISTS applications (id INTEGER PRIMARY KEY AUTOINCREMENT, guild TEXT, user TEXT, answers TEXT, status TEXT DEFAULT 'open', by TEXT, note TEXT, channel TEXT, message TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS confessions (id INTEGER PRIMARY KEY AUTOINCREMENT, guild TEXT, num INTEGER, user TEXT, message TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS feeds (id INTEGER PRIMARY KEY AUTOINCREMENT, guild TEXT, channel TEXT, url TEXT, name TEXT, text TEXT, seen TEXT, errors INTEGER DEFAULT 0, at INTEGER);
 CREATE TABLE IF NOT EXISTS stats (guild TEXT, day TEXT, msgs INTEGER DEFAULT 0, joins INTEGER DEFAULT 0, leaves INTEGER DEFAULT 0, PRIMARY KEY (guild, day));
 `);
 
 // columns added later (ALTER fails harmlessly when the column is there)
-for (const m of ['ALTER TABLE reports ADD COLUMN brew INTEGER DEFAULT 0']) { try { sql.exec(m); } catch { } }
+for (const m of ['ALTER TABLE reports ADD COLUMN brew INTEGER DEFAULT 0', 'ALTER TABLE levels ADD COLUMN voice INTEGER DEFAULT 0',
+  'ALTER TABLE stats ADD COLUMN voice INTEGER DEFAULT 0', 'ALTER TABLE stats ADD COLUMN verified INTEGER DEFAULT 0', 'ALTER TABLE stats ADD COLUMN captchafail INTEGER DEFAULT 0']) { try { sql.exec(m); } catch { } }
 
 const cache = new Map();
 export const db = {
@@ -49,6 +57,7 @@ export const db = {
   kvSet(k, v) { sql.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v').run(k, JSON.stringify(v)); },
   tx(fn) { sql.exec('BEGIN'); try { const r = fn(); sql.exec('COMMIT'); return r; } catch (e) { sql.exec('ROLLBACK'); throw e; } },
 };
+export const DAY = () => new Date().toISOString().slice(0, 10);
 export const J = (s, d) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
 
 /* ---------------- per-server settings ---------------- */
@@ -58,7 +67,7 @@ export const DEFAULTS = {
   welcome: { enabled: false, channel: null, message: 'welcome {user} to **{server}** 🧸 you are member #{count}', embed: true, dm: false, dmMessage: '', image: true },
   goodbye: { enabled: false, channel: null, message: '**{username}** left {server}. we are {count} now.' },
   autoroles: [], botRoles: [], restoreRoles: false,
-  verify: { role: null, removeRole: null },
+  verify: { role: null, removeRole: null, captcha: true, minAgeDays: 0 },
   automod: {
     enabled: false, invites: true, links: false, linkAllow: ['cukees.com', 'discord.gg/cukees', 'tenor.com', 'giphy.com', 'youtube.com', 'youtu.be', 'spotify.com'],
     badwords: [], caps: false, capsPercent: 70, capsMin: 12, mentions: 5, emojis: 0, lines: 0, spamCount: 6, spamSeconds: 5, duplicates: true, zalgo: true,
@@ -67,12 +76,13 @@ export const DEFAULTS = {
   },
   warnActions: { '3': 'timeout:60', '5': 'kick', '7': 'ban' },
   modRoles: [], dmOnAction: true,
-  levels: { enabled: true, channel: null, message: '{user} is now level **{level}** 🍪', rewards: {}, ignoreChannels: [], ignoreRoles: [], multiplier: 1, voiceXp: true, stack: true, announce: true },
+  levels: { enabled: true, channel: null, message: '{user} is now level **{level}** 🍪', rewards: {}, ignoreChannels: [], ignoreRoles: [], multiplier: 1, voiceXp: true, stack: true, announce: true,
+    textMin: 15, textMax: 25, cooldown: 60, voicePerMinute: 10, weekend: false, roleBonus: {} },
   economy: { enabled: true, currency: '🍪', daily: 250, workMin: 60, workMax: 220 },
   starboard: { channel: null, emoji: '⭐', threshold: 3, selfStar: false },
   suggestions: { channel: null, threads: true },
   tickets: { category: null, staffRole: null, logChannel: null, count: 0, welcome: 'hi {user}, someone will be with you soon. tell us what you need 🧸' },
-  tempvoice: { hub: null, category: null, name: "{username}'s room" },
+  tempvoice: { hub: null, category: null, name: "{username}'s room", panel: true },
   counting: { channel: null, current: 0, lastUser: null, best: 0 },
   birthdays: { channel: null, role: null },
   brew: { announceChannel: null, reportsChannel: null, requestsChannel: null, pingRole: null },
@@ -80,12 +90,15 @@ export const DEFAULTS = {
   joinGate: { enabled: false, minAgeDays: 0, noAvatar: false, action: 'kick' },
   autoThread: [], autoPublish: [], mediaOnly: [], autoReact: {},
   persistRoles: {},
+  apply: { open: false, channel: null, role: null, title: 'staff application', questions: ['How old are you and where are you from?', 'Why do you want to join the team?', 'What experience do you have?'], cooldownDays: 14 },
+  confess: { channel: null },
+  counters: [],
 };
 
 function merge(base, over) {
   if (Array.isArray(base) || typeof base !== 'object' || base === null) return over === undefined ? structuredClone(base) : over;
   const out = {};
-  for (const k of new Set([...Object.keys(base), ...Object.keys(over || {})])) out[k] = k in base ? merge(base[k], over?.[k]) : over[k];
+  for (const k of new Set([...Object.keys(base), ...Object.keys(over || {})])) out[k] = k === 'warnActions' && over?.[k] ? { ...over[k] } : k in base ? merge(base[k], over?.[k]) : over[k]; // a removed warning step stays removed
   return out;
 }
 export function settings(guild) {

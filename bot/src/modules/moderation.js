@@ -6,7 +6,7 @@ import { embed, say, ok, fail, parseTime, dur, ts, cut, hierarchy, COLOR, chunk 
 import { log } from '../log.js';
 import { sendModLog } from './logging.js';
 
-const ICON = { ban: '🔨', unban: '🕊️', kick: '👢', timeout: '🔇', untimeout: '🔊', warn: '⚠️', softban: '🧹', note: '📝', tempban: '⏳', unwarn: '♻️', massban: '🔨' };
+const ICON = { ban: '🔨', unban: '🕊️', kick: '👢', timeout: '🔇', untimeout: '🔊', warn: '⚠️', softban: '🧹', note: '📝', tempban: '⏳', unwarn: '♻️', massban: '🔨', protect: '🛡️' };
 
 export function addCase(guild, type, user, mod, reason, until = null) {
   const num = (db.get('SELECT MAX(num) AS n FROM cases WHERE guild = ?', guild.id)?.n || 0) + 1;
@@ -54,14 +54,6 @@ export function register() {
     const n = addCase(i.guild, 'unban', id, i.user.id, i.options.getString('reason'));
     ok(i, `<@${id}> was unbanned. (case #${n})`);
   }, { auto: async i => { const q = i.options.getFocused().toLowerCase(); const bans = await i.guild.bans.fetch().catch(() => new Map()); return [...bans.values()].filter(b => (b.user.tag + b.user.id).toLowerCase().includes(q)).slice(0, 25).map(b => ({ name: `${b.user.tag} (${b.user.id})`, value: b.user.id })); } });
-  B.slash(new S().setName('softban').setDescription('Ban + unban to wipe their recent messages').setDefaultMemberPermissions(P.BanMembers)
-    .addUserOption(o => o.setName('user').setDescription('Who').setRequired(true)).addStringOption(reasonOpt), async i => {
-    const user = i.options.getUser('user'), member = await i.guild.members.fetch(user.id).catch(() => null);
-    const bad = member && hierarchy(i.member, member, i.guild.members.me); if (bad) return fail(i, bad);
-    await i.guild.bans.create(user.id, { reason: 'softban', deleteMessageSeconds: 7 * 86400 });
-    await i.guild.bans.remove(user.id, 'softban');
-    ok(i, `**${user.tag}** was softbanned. (case #${addCase(i.guild, 'softban', user.id, i.user.id, i.options.getString('reason'))})`);
-  });
   B.slash(new S().setName('massban').setDescription('Ban many user IDs at once (raids)').setDefaultMemberPermissions(P.Administrator)
     .addStringOption(o => o.setName('ids').setDescription('User IDs separated by spaces or commas').setRequired(true)).addStringOption(reasonOpt), async i => {
     const ids = [...new Set(i.options.getString('ids').match(/\d{17,20}/g) || [])].slice(0, 200);
@@ -73,13 +65,17 @@ export function register() {
     ok(i, `Banned **${res.bannedUsers.length}** of ${ids.length}.`);
   });
   B.slash(new S().setName('kick').setDescription('Kick someone').setDefaultMemberPermissions(P.KickMembers)
-    .addUserOption(o => o.setName('user').setDescription('Who').setRequired(true)).addStringOption(reasonOpt), async i => {
+    .addUserOption(o => o.setName('user').setDescription('Who').setRequired(true)).addStringOption(reasonOpt).addBooleanOption(o => o.setName('wipe').setDescription('Also delete their messages from the last 7 days')), async i => {
     const member = i.options.getMember('user'); if (!member) return fail(i, 'They aren\'t in this server.');
     const bad = hierarchy(i.member, member, i.guild.members.me); if (bad) return fail(i, bad);
     const reason = i.options.getString('reason');
     await dm(member.user, i.guild, `You were kicked from **${i.guild.name}**.${reason ? `\nReason: ${reason}` : ''}`);
-    await member.kick(`${i.user.tag}: ${reason || 'no reason'}`);
-    ok(i, `**${member.user.tag}** was kicked. (case #${addCase(i.guild, 'kick', member.id, i.user.id, reason)})`);
+    const wipe = i.options.getBoolean('wipe');
+    if (wipe) { // Discord only deletes messages with a ban, so this is a ban that ends right away
+      if (!i.member.permissions.has(P.BanMembers)) return fail(i, 'Deleting their messages needs the Ban Members permission.');
+      await i.guild.bans.create(member.id, { reason: `${i.user.tag}: ${reason || 'no reason'} (kick + wipe)`, deleteMessageSeconds: 7 * 86400 }); await i.guild.bans.remove(member.id, 'kick + wipe');
+    } else await member.kick(`${i.user.tag}: ${reason || 'no reason'}`);
+    ok(i, `**${member.user.tag}** was kicked${wipe ? ' and their messages are gone' : ''}. (case #${addCase(i.guild, wipe ? 'softban' : 'kick', member.id, i.user.id, reason)})`);
   });
   B.slash(new S().setName('timeout').setDescription('Mute someone for a while (Discord timeout)').setDefaultMemberPermissions(P.ModerateMembers)
     .addUserOption(o => o.setName('user').setDescription('Who').setRequired(true))
@@ -121,15 +117,12 @@ export function register() {
     if (notes.length) lines.push('', '**Notes**', ...notes.map(n => `📝 ${cut(n.text, 150)} — <@${n.author}> ${ts(n.at, 'd')}`));
     say(i, embed(lines.join('\n'), { title: `${u.tag} · ${warns} active warning${warns === 1 ? '' : 's'}`, thumb: u.displayAvatarURL() }), { ephemeral: true });
   });
-  B.slash(new S().setName('unwarn').setDescription('Remove a warning').setDefaultMemberPermissions(P.ModerateMembers)
-    .addIntegerOption(o => o.setName('case').setDescription('Case number from /warnings').setRequired(true)), async i => {
-    const r = db.run('UPDATE cases SET active = 0 WHERE guild = ? AND num = ? AND type = \'warn\'', i.guild.id, i.options.getInteger('case'));
-    r.changes ? ok(i, `Warning #${i.options.getInteger('case')} removed.`) : fail(i, 'No warning with that number.');
-  });
-  B.slash(new S().setName('clearwarns').setDescription('Clear all of someone\'s warnings').setDefaultMemberPermissions(P.ModerateMembers)
-    .addUserOption(o => o.setName('user').setDescription('Who').setRequired(true)), async i => {
-    const u = i.options.getUser('user'); const r = db.run('UPDATE cases SET active = 0 WHERE guild = ? AND user = ? AND type = \'warn\'', i.guild.id, u.id);
-    ok(i, `Cleared ${r.changes} warning(s) for **${u.tag}**.`);
+  B.slash(new S().setName('unwarn').setDescription('Remove one warning, or all of someone\'s').setDefaultMemberPermissions(P.ModerateMembers)
+    .addIntegerOption(o => o.setName('case').setDescription('Case number from /warnings')).addUserOption(o => o.setName('all_from').setDescription('Remove every warning of this person')), async i => {
+    const n = i.options.getInteger('case'), u = i.options.getUser('all_from'); if (!n && !u) return fail(i, 'Give a case number, or a person to clear.');
+    if (u) { const r = db.run('UPDATE cases SET active = 0 WHERE guild = ? AND user = ? AND type = \'warn\' AND active = 1', i.guild.id, u.id); return ok(i, `Cleared ${r.changes} warning(s) for **${u.tag}**.`); }
+    const r = db.run('UPDATE cases SET active = 0 WHERE guild = ? AND num = ? AND type = \'warn\'', i.guild.id, n);
+    r.changes ? ok(i, `Warning #${n} removed.`) : fail(i, 'No warning with that number.');
   });
   B.slash(new S().setName('case').setDescription('Look up or edit a moderation case').setDefaultMemberPermissions(P.ModerateMembers)
     .addSubcommand(s => s.setName('view').setDescription('Show a case').addIntegerOption(o => o.setName('number').setDescription('Case #').setRequired(true)))
@@ -209,16 +202,11 @@ export function register() {
     ok(i, `${i.options.getString('mode') === 'on' ? '🔒 Locked' : '🔓 Unlocked'} **${n}** channels.`);
   });
   B.slash(new S().setName('nick').setDescription('Change or reset someone\'s nickname').setDefaultMemberPermissions(P.ManageNicknames)
-    .addUserOption(o => o.setName('user').setDescription('Who').setRequired(true)).addStringOption(o => o.setName('nickname').setDescription('Empty = reset').setMaxLength(32)), async i => {
+    .addUserOption(o => o.setName('user').setDescription('Who').setRequired(true)).addStringOption(o => o.setName('nickname').setDescription('Empty = reset').setMaxLength(32)).addBooleanOption(o => o.setName('clean').setDescription('Only take the weird symbols out of their name')), async i => {
     const m = i.options.getMember('user'); if (!m) return fail(i, 'They aren\'t in this server.');
     if (m.id !== i.user.id) { const bad = hierarchy(i.member, m, i.guild.members.me); if (bad) return fail(i, bad); }
+    if (i.options.getBoolean('clean')) { const c = (m.displayName.normalize('NFKD').replace(/[^\x20-\x7E]/g, '').trim() || 'renamed user').slice(0, 32); await m.setNickname(c); return ok(i, `Renamed to **${c}**.`); }
     await m.setNickname(i.options.getString('nickname') || null); ok(i, 'Nickname updated.');
-  });
-  B.slash(new S().setName('decancer').setDescription('Fix a nickname full of weird symbols').setDefaultMemberPermissions(P.ManageNicknames)
-    .addUserOption(o => o.setName('user').setDescription('Who').setRequired(true)), async i => {
-    const m = i.options.getMember('user'); if (!m) return fail(i, 'They aren\'t in this server.');
-    const clean = m.displayName.normalize('NFKD').replace(/[^\x20-\x7E]/g, '').trim() || 'renamed user';
-    await m.setNickname(clean.slice(0, 32)); ok(i, `Renamed to **${clean.slice(0, 32)}**.`);
   });
   B.slash(new S().setName('role').setDescription('Give or take roles').setDefaultMemberPermissions(P.ManageRoles)
     .addSubcommand(s => s.setName('add').setDescription('Give a role').addUserOption(o => o.setName('user').setDescription('Who').setRequired(true)).addRoleOption(o => o.setName('role').setDescription('Role').setRequired(true)))

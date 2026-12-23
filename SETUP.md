@@ -34,17 +34,20 @@ After that, type **`/dashboard`** in Discord: bear gives you a private login lin
 
 In the dashboard you get:
 - **terminal**: live logs plus commands (`help` lists them all, e.g. `status`, `guilds`, `say`, `music`, `brew`, `reports`, `restart`)
-- **servers**: every setting of every server, as switches and dropdowns
+- **each server**: numbers and charts, members (warn, time out, ban, roles, notes), cases, levels, messages with a live preview, planned messages, feeds, giveaways, applications, every setting, and a backup file
 - **music**: what plays where, with pause, skip and volume
 
-Server admins (people with Manage Server) can log in with `/dashboard` too. They only see the settings of their own servers, with no terminal and no logs.
+Server admins (people with Manage Server) can log in with `/dashboard` too. They only see their own servers and can only do what their Discord role allows, with no terminal and no logs.
 
 ## 5. Set up a server
 
 - `/config quicksetup` makes a private `#bear-logs` channel and turns on protection (automod, anti-raid) and levels.
 - `/brew setup` (in discord.gg/cukees): the channel for **new Brew builds** (posted automatically when a new Windows build is on cukees.com), plus the channels for **/report** bug reports and **/request** feature requests. Reports from any server land there, and your team answers with buttons. The person gets a DM when the status changes.
 - `/brew connect` (owner, once): links bear with Brew. Press **open Brew**, sign in as yourself, press **Connect bear**. From then on every `/report` and `/request` also lands in Brew → **Members → Support**; ticking one there marks it done in Discord and DMs the person, and your team's buttons in Discord tick it in Brew. Messages from cukees.com/support stay private and never go to Discord. (`brew-connect` in the dashboard terminal does the same.)
-- Then whatever you like: `/welcome set`, `/verify`, `/rolepanel create`, `/ticket panel`, `/starboard`, `/suggestions channel`, `/tempvoice setup`, `/counting`, `/birthday setup`, `/levels reward`…
+- **Verification:** `/verify setup` with the role people get. They press the button and type five letters from a picture only they see. Three wrong tries mean a five-minute wait. `/verify captcha` turns the picture off or sets a minimum account age. For it to matter, @everyone must not see your channels and the role must.
+- **Levels:** on from the start, for messages and voice (voice counts with two or more people in the channel).
+- **`/protect on`** (server owner): if someone from the staff, or a hacked account, deletes, kicks or bans 5 or more times in a minute, bear takes their staff roles. Put bear's role above the staff roles.
+- Then whatever you like: `/welcome set`, `/rolepanel create`, `/ticket panel`, `/starboard`, `/suggestions channel`, `/tempvoice setup`, `/counting`, `/birthday setup`, `/levels reward`…
 - `/help` shows everything.
 
 ## 6. Music
@@ -88,3 +91,5 @@ bear runs anywhere Node runs. When you want it online while your PC is off:
 
 To move: copy the `bot` folder **including `.env` and the `data` folder** (that keeps all settings, levels, cases and the dashboard pairing), then start it there with `npm install` and `npm start`.
 Your Brew library folders only exist on your PC, so on a server `/play song:` needs the music copied there too. Uploads and links work anywhere.
+
+On a panel host like PebbleHost: upload the files, choose Node.js 22 or newer and `index.js` as the start file. To update later, stop bear, upload the new files over the old ones, **keep `.env`, `data` and your pictures in `assets`**, and start it again.

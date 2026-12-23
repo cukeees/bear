@@ -1,17 +1,23 @@
 // Levels: XP for chatting (once a minute) and for time in voice, level-up messages, role rewards, rank + leaderboard.
 import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType } from 'discord.js';
 import { B } from '../bear.js';
-import { db, settings, update } from '../db.js';
-import { embed, ok, fail, say, fill, num, rand, COLOR } from '../util.js';
+import { db, settings, update, DAY } from '../db.js';
+import { embed, ok, fail, say, fill, num, rand, dur, COLOR, giveable } from '../util.js';
 
 export const need = lvl => 5 * lvl * lvl + 50 * lvl + 100; // XP from one level to the next
-export function levelOf(xp) { let l = 0; while (xp >= need(l)) { xp -= need(l); l++; } return { level: l, into: xp, next: need(l) }; }
-const row = (g, u) => db.get('SELECT * FROM levels WHERE guild = ? AND user = ?', g, u) || { xp: 0, level: 0, msgs: 0, last: 0 };
+const TOP = 1000, MAXXP = 1e10; // more than anyone can reach; keeps a wrong setting from making this endless
+export function levelOf(xp) { xp = Math.min(MAXXP, Math.max(0, +xp || 0)); let l = 0; while (l < TOP && xp >= need(l)) { xp -= need(l); l++; } return { level: l, into: xp, next: need(l) }; }
+const row = (g, u) => db.get('SELECT * FROM levels WHERE guild = ? AND user = ?', g, u) || { xp: 0, level: 0, msgs: 0, last: 0, voice: 0 };
 
-async function giveXp(member, amount, channel) {
-  const g = member.guild, s = settings(g).levels;
-  const r = row(g.id, member.id), xp = r.xp + Math.round(amount * (s.multiplier || 1)), { level } = levelOf(xp);
-  db.run('INSERT INTO levels (guild, user, xp, level, msgs, last) VALUES (?, ?, ?, ?, 1, ?) ON CONFLICT (guild, user) DO UPDATE SET xp = excluded.xp, level = excluded.level, msgs = msgs + 1, last = excluded.last', g.id, member.id, xp, level, Date.now());
+// kind: "text" = a message that counted (starts the waiting time), "voice" = a minute in a voice channel. (1.1) Voice no longer
+// counts as a message and no longer uses up the waiting time for messages.
+async function giveXp(member, amount, channel, kind) {
+  const g = member.guild, s = settings(g).levels, day = new Date().getDay();
+  const bonus = Math.max(1, ...Object.entries(s.roleBonus || {}).filter(([r]) => member.roles.cache.has(r)).map(([, x]) => +x || 1));
+  const got = Math.round(Math.min(1e6, amount * (s.multiplier ?? 1) * bonus * (s.weekend && (day === 0 || day === 6) ? 2 : 1)) || 0);
+  const r = row(g.id, member.id), xp = Math.min(MAXXP, r.xp + got), { level } = levelOf(xp), text = kind === 'text';
+  db.run('INSERT INTO levels (guild, user, xp, level, msgs, last, voice) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (guild, user) DO UPDATE SET xp = excluded.xp, level = excluded.level, msgs = msgs + excluded.msgs, voice = voice + excluded.voice, last = CASE WHEN excluded.last > 0 THEN excluded.last ELSE last END', g.id, member.id, xp, level, text ? 1 : 0, text ? Date.now() : 0, text ? 0 : 1);
+  if (got > 0) db.run('INSERT INTO xpday (guild, user, day, xp) VALUES (?, ?, ?, ?) ON CONFLICT (guild, user, day) DO UPDATE SET xp = xp + excluded.xp', g.id, member.id, DAY(), got);
   if (level <= r.level) return;
   // rewards
   const rewards = Object.entries(s.rewards).map(([l, role]) => [+l, role]).sort((a, b) => a[0] - b[0]);
@@ -27,40 +33,52 @@ async function giveXp(member, amount, channel) {
 }
 function bar(p, n = 14) { const f = Math.round(p * n); return '🟫'.repeat(f) + '⬜'.repeat(n - f); }
 
+export const weekTop = (g, n) => db.all('SELECT user, SUM(xp) AS v FROM xpday WHERE guild = ? AND day > ? GROUP BY user ORDER BY v DESC LIMIT ?', g, new Date(Date.now() - 7 * 86400e3).toISOString().slice(0, 10), n);
+export function resetLevels(g, u) { for (const t of ['levels', 'xpday']) u ? db.run(`DELETE FROM ${t} WHERE guild = ? AND user = ?`, g, u) : db.run(`DELETE FROM ${t} WHERE guild = ?`, g); }
+export function setLevel(g, u, { level, xp }) {
+  if (level != null) { level = Math.max(0, Math.min(TOP, Math.floor(level) || 0)); xp = 0; for (let k = 0; k < level; k++) xp += need(k); }
+  xp = Math.min(MAXXP, Math.max(0, Math.round(xp) || 0)); const l = levelOf(xp).level;
+  db.run('INSERT INTO levels (guild, user, xp, level) VALUES (?, ?, ?, ?) ON CONFLICT (guild, user) DO UPDATE SET xp = excluded.xp, level = excluded.level', g, u, xp, l);
+  return { xp, level: l };
+}
 export function register() {
   B.on('messageCreate', async m => {
     if (!m.guild || m.author.bot || !m.member) return;
     const s = settings(m.guild).levels; if (!s.enabled) return;
     if (s.ignoreChannels.includes(m.channelId) || s.ignoreRoles.some(r => m.member.roles.cache.has(r))) return;
     const r = row(m.guild.id, m.author.id);
-    if (Date.now() - r.last < 60e3) { db.run('UPDATE levels SET msgs = msgs + 1 WHERE guild = ? AND user = ?', m.guild.id, m.author.id); return; }
-    await giveXp(m.member, rand(15, 25), m.channel);
+    if (Date.now() - r.last < Math.max(5, s.cooldown) * 1000) { db.run('UPDATE levels SET msgs = msgs + 1 WHERE guild = ? AND user = ?', m.guild.id, m.author.id); return; }
+    await giveXp(m.member, rand(Math.min(s.textMin, s.textMax), Math.max(s.textMin, s.textMax)), m.channel, 'text');
   });
-  // voice: 10 XP a minute for people who aren't alone, muted-and-deafened, or AFK
+  // voice: XP every minute for people who aren't alone, muted-and-deafened, or AFK
   B.every(60e3, async () => {
     for (const g of B.client.guilds.cache.values()) {
       const s = settings(g).levels; if (!s.enabled || !s.voiceXp) continue;
       for (const st of g.voiceStates.cache.values()) {
         if (!st.channel || st.member?.user.bot || st.selfDeaf || st.serverDeaf || st.channelId === g.afkChannelId) continue;
-        if (st.channel.members.filter(x => !x.user.bot).size < 2) continue;
-        await giveXp(st.member, 10, null);
+        if (!st.member || st.channel.members.filter(x => !x.user.bot).size < 2) continue;
+        if (s.ignoreChannels.includes(st.channelId) || s.ignoreRoles.some(r => st.member.roles.cache.has(r))) continue;
+        db.run('INSERT INTO stats (guild, day, voice) VALUES (?, ?, 1) ON CONFLICT (guild, day) DO UPDATE SET voice = voice + 1', g.id, DAY());
+        await giveXp(st.member, s.voicePerMinute, st.channel, 'voice'); // level-ups show in the voice channel's own chat
       }
     }
   }, 'voice xp');
+  B.every(12 * 3600e3, () => db.run('DELETE FROM xpday WHERE day < ?', new Date(Date.now() - 40 * 86400e3).toISOString().slice(0, 10)), 'old xp days');
 
   B.slash(new S().setName('rank').setDescription('Your level (or someone else\'s)').addUserOption(o => o.setName('user').setDescription('Who')), async i => {
     const u = i.options.getUser('user') || i.user, r = row(i.guild.id, u.id), l = levelOf(r.xp);
     const pos = db.get('SELECT COUNT(*) + 1 AS n FROM levels WHERE guild = ? AND xp > ?', i.guild.id, r.xp).n;
-    say(i, embed(`**Level ${l.level}** · rank #${pos}\n${bar(l.into / l.next)}\n${num(l.into)} / ${num(l.next)} XP · ${num(r.xp)} total · ${num(r.msgs)} messages`, { author: { name: u.username, iconURL: u.displayAvatarURL() }, color: COLOR.pink }));
+    say(i, embed(`**Level ${l.level}** · rank #${pos}\n${bar(l.into / l.next)}\n${num(l.into)} / ${num(l.next)} XP · ${num(r.xp)} total · ${num(r.msgs)} messages · ${dur((r.voice || 0) * 60e3)} in voice`, { author: { name: u.username, iconURL: u.displayAvatarURL() }, color: COLOR.pink }));
   });
-  B.slash(new S().setName('leaderboard').setDescription('Top members').addStringOption(o => o.setName('by').setDescription('Sort by').addChoices({ name: 'levels', value: 'xp' }, { name: 'cookies (economy)', value: 'money' }, { name: 'messages', value: 'msgs' }, { name: 'invites', value: 'invites' })), async i => {
+  B.slash(new S().setName('leaderboard').setDescription('Top members').addStringOption(o => o.setName('by').setDescription('Sort by').addChoices({ name: 'levels', value: 'xp' }, { name: 'cookies (economy)', value: 'money' }, { name: 'messages', value: 'msgs' }, { name: 'time in voice', value: 'voice' }, { name: 'XP this week', value: 'week' }, { name: 'invites', value: 'invites' })), async i => {
     const by = i.options.getString('by') || 'xp';
     let rows;
-    if (by === 'money') rows = db.all('SELECT user, wallet + bank AS v FROM econ WHERE guild = ? ORDER BY v DESC LIMIT 10', i.guild.id);
+    if (by === 'week') rows = weekTop(i.guild.id, 10);
+    else if (by === 'money') rows = db.all('SELECT user, wallet + bank AS v FROM econ WHERE guild = ? ORDER BY v DESC LIMIT 10', i.guild.id);
     else if (by === 'invites') rows = db.all('SELECT inviter AS user, COUNT(*) AS v FROM invites WHERE guild = ? AND inviter IS NOT NULL GROUP BY inviter ORDER BY v DESC LIMIT 10', i.guild.id);
     else rows = db.all(`SELECT user, ${by} AS v, level FROM levels WHERE guild = ? ORDER BY ${by} DESC LIMIT 10`, i.guild.id);
     const medal = ['🥇', '🥈', '🥉'], cur = settings(i.guild).economy.currency;
-    say(i, embed(rows.map((r, k) => `${medal[k] || `\`${k + 1}.\``} <@${r.user}> · ${by === 'xp' ? `level ${r.level} (${num(r.v)} XP)` : by === 'money' ? `${num(r.v)} ${cur}` : by === 'invites' ? `${r.v} invites` : `${num(r.v)} messages`}`).join('\n') || 'Nobody yet.', { title: `🏆 ${i.guild.name}` }));
+    say(i, embed(rows.map((r, k) => `${medal[k] || `\`${k + 1}.\``} <@${r.user}> · ${by === 'xp' ? `level ${r.level} (${num(r.v)} XP)` : by === 'money' ? `${num(r.v)} ${cur}` : by === 'invites' ? `${r.v} invites` : by === 'voice' ? dur(r.v * 60e3) : by === 'week' ? `${num(r.v)} XP` : `${num(r.v)} messages`}`).join('\n') || 'Nobody yet.', { title: `🏆 ${i.guild.name}` }));
   });
   B.slash(new S().setName('levels').setDescription('Level settings').setDefaultMemberPermissions(P.ManageGuild)
     .addSubcommand(s => s.setName('toggle').setDescription('Levels on or off').addBooleanOption(o => o.setName('on').setDescription('On').setRequired(true)))
@@ -70,6 +88,9 @@ export function register() {
     .addSubcommand(s => s.setName('reward').setDescription('Give a role at a level').addIntegerOption(o => o.setName('level').setDescription('Level').setRequired(true).setMinValue(1).setMaxValue(500)).addRoleOption(o => o.setName('role').setDescription('Role (empty = remove the reward)')))
     .addSubcommand(s => s.setName('rewards').setDescription('List role rewards'))
     .addSubcommand(s => s.setName('multiplier').setDescription('XP multiplier (e.g. 2 for double XP)').addNumberOption(o => o.setName('x').setDescription('Multiplier').setRequired(true).setMinValue(0).setMaxValue(10)))
+    .addSubcommand(s => s.setName('voice').setDescription('XP for time in voice channels').addBooleanOption(o => o.setName('on').setDescription('On').setRequired(true)).addIntegerOption(o => o.setName('per_minute').setDescription('XP per minute (normally 10)').setMinValue(1).setMaxValue(100)))
+    .addSubcommand(s => s.setName('weekend').setDescription('Double XP on Saturdays and Sundays').addBooleanOption(o => o.setName('on').setDescription('On').setRequired(true)))
+    .addSubcommand(s => s.setName('bonus').setDescription('More XP for a role, e.g. boosters').addRoleOption(o => o.setName('role').setDescription('Role').setRequired(true)).addNumberOption(o => o.setName('x').setDescription('e.g. 1.5 (1 = off)').setRequired(true).setMinValue(1).setMaxValue(5)))
     .addSubcommand(s => s.setName('ignore').setDescription('No XP in a channel').addChannelOption(o => o.setName('channel').setDescription('Channel').setRequired(true)))
     .addSubcommand(s => s.setName('set').setDescription('Set someone\'s level').addUserOption(o => o.setName('user').setDescription('Who').setRequired(true)).addIntegerOption(o => o.setName('level').setDescription('Level').setRequired(true).setMinValue(0).setMaxValue(1000)))
     .addSubcommand(s => s.setName('givexp').setDescription('Give or take XP').addUserOption(o => o.setName('user').setDescription('Who').setRequired(true)).addIntegerOption(o => o.setName('xp').setDescription('Amount (negative takes)').setRequired(true)))
@@ -79,17 +100,19 @@ export function register() {
     if (sub === 'toggle') return set(l => { l.enabled = i.options.getBoolean('on'); }, `Levels are ${i.options.getBoolean('on') ? 'on' : 'off'}.`);
     if (sub === 'channel') return set(l => { l.channel = i.options.getChannel('channel')?.id || null; }, i.options.getChannel('channel') ? `Level-ups go to ${i.options.getChannel('channel')}.` : 'Level-ups show where people chat.');
     if (sub === 'message') return set(l => { l.message = i.options.getString('text'); }, `Level-up message: ${fill(i.options.getString('text'), i.member, { level: 5 })}`);
+    if (sub === 'voice') return set(l => { l.voiceXp = i.options.getBoolean('on'); l.voicePerMinute = i.options.getInteger('per_minute') || l.voicePerMinute; }, `Voice XP is ${i.options.getBoolean('on') ? `on: **${i.options.getInteger('per_minute') || settings(i.guild).levels.voicePerMinute}** a minute, when at least two people are in the channel` : 'off'}.`);
+    if (sub === 'weekend') return set(l => { l.weekend = i.options.getBoolean('on'); }, `Double XP weekends are ${i.options.getBoolean('on') ? 'on' : 'off'}.`);
+    if (sub === 'bonus') { const r = i.options.getRole('role'), x = i.options.getNumber('x'); return set(l => { if (x > 1) l.roleBonus[r.id] = x; else delete l.roleBonus[r.id]; }, x > 1 ? `${r} gets **×${x}** XP.` : `${r} gets normal XP again.`); }
     if (sub === 'announce') return set(l => { l.announce = i.options.getBoolean('on'); }, `Level-up messages ${i.options.getBoolean('on') ? 'on' : 'off'}.`);
     if (sub === 'multiplier') return set(l => { l.multiplier = i.options.getNumber('x'); }, `XP ×${i.options.getNumber('x')}.`);
     if (sub === 'ignore') return set(l => { const c = i.options.getChannel('channel').id; l.ignoreChannels = l.ignoreChannels.includes(c) ? l.ignoreChannels.filter(x => x !== c) : [...l.ignoreChannels, c]; }, `Toggled XP in ${i.options.getChannel('channel')}.`);
-    if (sub === 'reward') { const r = i.options.getRole('role'), lv = i.options.getInteger('level'); if (r && r.position >= i.guild.members.me.roles.highest.position) return fail(i, 'That role is above mine.'); return set(l => { if (r) l.rewards[lv] = r.id; else delete l.rewards[lv]; }, r ? `Level ${lv} → ${r}.` : `Removed the level ${lv} reward.`); }
+    if (sub === 'reward') { const r = i.options.getRole('role'), lv = i.options.getInteger('level'); const no = r && giveable(i.member, r); if (no) return fail(i, `${no}.`); return set(l => { if (r) l.rewards[lv] = r.id; else delete l.rewards[lv]; }, r ? `Level ${lv} → ${r}.` : `Removed the level ${lv} reward.`); }
     if (sub === 'rewards') { const s = settings(i.guild).levels; return say(i, Object.entries(s.rewards).sort((a, b) => a[0] - b[0]).map(([l, r]) => `level **${l}** → <@&${r}>`).join('\n') || 'No rewards yet.', { ephemeral: true }); }
     if (sub === 'set' || sub === 'givexp') {
       const u = i.options.getUser('user'), r = row(i.guild.id, u.id);
-      let xp; if (sub === 'set') { xp = 0; for (let k = 0; k < i.options.getInteger('level'); k++) xp += need(k); } else xp = Math.max(0, r.xp + i.options.getInteger('xp'));
-      db.run('INSERT INTO levels (guild, user, xp, level) VALUES (?, ?, ?, ?) ON CONFLICT (guild, user) DO UPDATE SET xp = excluded.xp, level = excluded.level', i.guild.id, u.id, xp, levelOf(xp).level);
-      return ok(i, `${u} is now level ${levelOf(xp).level} (${num(xp)} XP).`);
+      const n = setLevel(i.guild.id, u.id, sub === 'set' ? { level: i.options.getInteger('level') } : { xp: r.xp + i.options.getInteger('xp') });
+      return ok(i, `${u} is now level ${n.level} (${num(n.xp)} XP).`);
     }
-    if (sub === 'reset') { const u = i.options.getUser('user'); if (u) db.run('DELETE FROM levels WHERE guild = ? AND user = ?', i.guild.id, u.id); else db.run('DELETE FROM levels WHERE guild = ?', i.guild.id); return ok(i, u ? `Reset ${u}.` : 'Reset everyone\'s levels.'); }
+    if (sub === 'reset') { const u = i.options.getUser('user'); resetLevels(i.guild.id, u?.id); return ok(i, u ? `Reset ${u}.` : 'Reset everyone\'s levels.'); }
   });
 }

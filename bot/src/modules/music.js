@@ -262,7 +262,6 @@ export function register() {
     let p = get(i.guild); if (!p) { p = new Player(i.guild); players.set(i.guild.id, p); } p.text = i.channel; p.stopping = false;
     await i.deferReply(); await p.connect(vc).then(() => say(i, `🧸 joined ${vc}. \`/play\` something!`)).catch(e => say(i, `❌ ${e.message}`));
   });
-  B.slash(new S().setName('leave').setDescription('Make bear leave the voice channel'), async i => { const p = canControl(i); if (!p) return; p.destroy('asked to leave'); say(i, 'bye 🧸'); });
   B.slash(new S().setName('music').setDescription('Music settings').setDefaultMemberPermissions(P.ManageGuild)
     .addSubcommand(s => s.setName('stay').setDescription('Stay in voice when the queue ends (24/7)').addBooleanOption(o => o.setName('on').setDescription('On').setRequired(true)))
     .addSubcommand(s => s.setName('djrole').setDescription('Only this role can skip/stop other people\'s songs').addRoleOption(o => o.setName('role').setDescription('Empty = everyone')))

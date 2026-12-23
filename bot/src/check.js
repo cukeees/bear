@@ -3,7 +3,7 @@ process.env.DATA_DIR = process.env.DATA_DIR || 'data-check';
 const { B } = await import('./bear.js');
 const { registerTerminal } = await import('./dashboard-link.js');
 B.client = { on() { }, once() { } };
-const MODULES = ['logging', 'moderation', 'automod', 'welcome', 'roles', 'tickets', 'levels', 'economy', 'utility', 'fun', 'community', 'channels', 'music', 'brew', 'reports', 'config'];
+const MODULES = ['logging', 'moderation', 'automod', 'welcome', 'roles', 'tickets', 'levels', 'economy', 'utility', 'fun', 'community', 'channels', 'music', 'brew', 'reports', 'extras', 'games', 'protect', 'config'];
 for (const m of MODULES) (await import(`./modules/${m}.js`)).register();
 registerTerminal();
 for (const t of B.timers) clearInterval(t);

@@ -1,15 +1,23 @@
 // Community: giveaways, suggestions, starboard, reminders, birthdays, scheduled messages.
 import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import crypto from 'node:crypto';
 import { B } from '../bear.js';
+import { isOwner } from '../config.js';
 import { db, settings, update, J } from '../db.js';
 import { embed, ok, fail, say, parseTime, dur, ts, cut, COLOR, isMod } from '../util.js';
 
 /* ---------------- giveaways ---------------- */
 const gwRow = (n, ended) => new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('gw:join').setLabel(ended ? 'ended' : `enter · ${n}`).setEmoji('🎉').setStyle(ButtonStyle.Primary).setDisabled(!!ended));
 const gwCard = g => embed(`**${g.prize}**\n\n${g.ended ? `winner${g.winners > 1 ? 's' : ''}: ${J(g.picked, []).map(u => `<@${u}>`).join(', ') || 'nobody entered'}` : `ends ${ts(g.ends)} (${ts(g.ends, 'f')})`}\nhosted by <@${g.host}> · ${g.winners} winner${g.winners > 1 ? 's' : ''}${g.role ? `\nonly for <@&${g.role}>` : ''}`, { title: '🎉 giveaway', color: g.ended ? COLOR.info : COLOR.pink });
-async function endGiveaway(g, reroll = false) {
+export async function startGiveaway(ch, { host, prize, winners = 1, ms, role = null }) {
+  const g = { guild: ch.guild.id, channel: ch.id, host, prize, winners, ends: Date.now() + ms, role, entrants: '[]', ended: 0 };
+  const m = await ch.send({ embeds: [gwCard(g)], components: [gwRow(0)] });
+  db.run('INSERT INTO giveaways (message, guild, channel, host, prize, winners, ends, role) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', m.id, g.guild, g.channel, g.host, g.prize, g.winners, g.ends, g.role);
+  return g;
+}
+export async function endGiveaway(g, reroll = false) {
   const guild = B.client.guilds.cache.get(g.guild), ch = guild?.channels.cache.get(g.channel);
-  const pool = J(g.entrants, []).filter(u => !reroll || !J(g.picked, []).includes(u)).sort(() => Math.random() - 0.5);
+  const pool = J(g.entrants, []).filter(u => !reroll || !J(g.picked, []).includes(u)); for (let k = pool.length - 1; k > 0; k--) { const r = crypto.randomInt(k + 1); [pool[k], pool[r]] = [pool[r], pool[k]]; } // everyone has the same chance
   const picked = pool.slice(0, g.winners);
   db.run('UPDATE giveaways SET ended = 1, picked = ? WHERE message = ?', JSON.stringify(picked), g.message);
   g.ended = 1; g.picked = JSON.stringify(picked);
@@ -26,6 +34,13 @@ const sgRow = (id, up, down) => new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId(`sg:down:${id}`).setLabel(String(down)).setEmoji('👎').setStyle(ButtonStyle.Danger));
 const sgCard = (s, author) => embed(s.text, { author: { name: author?.username || 'someone', iconURL: author?.displayAvatarURL?.() }, title: `suggestion #${s.id}`, color: { open: COLOR.pink, accepted: COLOR.ok, denied: COLOR.bad, considered: COLOR.warn, done: COLOR.ok }[s.status], fields: [{ name: 'status', value: s.status + (s.note ? `\n> ${s.note}` : '') }] });
 
+export async function answerSuggestion(guild, s, status, note) {
+  s.status = status; s.note = note || null;
+  db.run('UPDATE suggestions SET status = ?, note = ? WHERE id = ?', s.status, s.note, s.id);
+  const u = await B.client.users.fetch(s.author).catch(() => null), msg = await guild.channels.cache.get(s.channel)?.messages.fetch(s.message).catch(() => null);
+  if (msg) await msg.edit({ embeds: [sgCard(s, u)] }).catch(() => { });
+  if (u) u.send({ embeds: [embed(`Your suggestion #${s.id} in **${guild.name}** was **${s.status}**.${s.note ? `\n> ${s.note}` : ''}\n\n${cut(s.text, 500)}`)] }).catch(() => { });
+}
 export function register() {
   B.slash(new S().setName('giveaway').setDescription('Giveaways').setDefaultMemberPermissions(P.ManageGuild)
     .addSubcommand(s => s.setName('start').setDescription('Start a giveaway here').addStringOption(o => o.setName('prize').setDescription('Prize').setRequired(true).setMaxLength(200))
@@ -37,9 +52,7 @@ export function register() {
     const sub = i.options.getSubcommand();
     if (sub === 'start') {
       const d = parseTime(i.options.getString('duration')); if (!d || d < 10e3) return fail(i, 'Give a duration like `1h` or `2d`.');
-      const g = { guild: i.guild.id, channel: i.channelId, host: i.user.id, prize: i.options.getString('prize'), winners: i.options.getInteger('winners') || 1, ends: Date.now() + d, role: i.options.getRole('only_role')?.id || null, entrants: '[]', ended: 0 };
-      const m = await i.channel.send({ embeds: [gwCard(g)], components: [gwRow(0)] });
-      db.run('INSERT INTO giveaways (message, guild, channel, host, prize, winners, ends, role) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', m.id, g.guild, g.channel, g.host, g.prize, g.winners, g.ends, g.role);
+      const g = await startGiveaway(i.channel, { host: i.user.id, prize: i.options.getString('prize'), winners: i.options.getInteger('winners') || 1, ms: d, role: i.options.getRole('only_role')?.id });
       return ok(i, `Giveaway started, ends ${ts(g.ends)}.`, { ephemeral: true });
     }
     if (sub === 'list') { const r = db.all('SELECT * FROM giveaways WHERE guild = ? AND ended = 0', i.guild.id); return say(i, r.map(g => `**${g.prize}** in <#${g.channel}> · ends ${ts(g.ends)} · ${J(g.entrants, []).length} entries · \`${g.message}\``).join('\n') || 'No giveaways running.', { ephemeral: true }); }
@@ -83,12 +96,7 @@ export function register() {
       .addStringOption(o => o.setName('status').setDescription('Status').setRequired(true).addChoices(...['accepted', 'denied', 'considered', 'done', 'open'].map(k => ({ name: k, value: k })))).addStringOption(o => o.setName('note').setDescription('Why').setMaxLength(500))), async i => {
     if (i.options.getSubcommand() === 'channel') { update(i.guild, s => { s.suggestions.channel = i.options.getChannel('channel').id; const t = i.options.getBoolean('threads'); if (t != null) s.suggestions.threads = t; }); return ok(i, `Suggestions go to ${i.options.getChannel('channel')}. Members use \`/suggest\`.`); }
     const s = db.get('SELECT * FROM suggestions WHERE guild = ? AND id = ?', i.guild.id, i.options.getInteger('id')); if (!s) return fail(i, 'No such suggestion.');
-    s.status = i.options.getString('status'); s.note = i.options.getString('note');
-    db.run('UPDATE suggestions SET status = ?, note = ? WHERE id = ?', s.status, s.note, s.id);
-    const msg = await i.guild.channels.cache.get(s.channel)?.messages.fetch(s.message).catch(() => null);
-    if (msg) await msg.edit({ embeds: [sgCard(s, await i.client.users.fetch(s.author).catch(() => null))] });
-    const u = await i.client.users.fetch(s.author).catch(() => null);
-    if (u) u.send({ embeds: [embed(`Your suggestion #${s.id} in **${i.guild.name}** was **${s.status}**.${s.note ? `\n> ${s.note}` : ''}\n\n${cut(s.text, 500)}`)] }).catch(() => { });
+    await answerSuggestion(i.guild, s, i.options.getString('status'), i.options.getString('note'));
     ok(i, `Suggestion #${s.id} → **${s.status}**.`);
   });
 
@@ -137,7 +145,7 @@ export function register() {
     }
     for (const s of db.all('SELECT * FROM scheduled WHERE at <= ?', Date.now())) {
       if (s.every) db.run('UPDATE scheduled SET at = ? WHERE id = ?', s.at + s.every * Math.max(1, Math.ceil((Date.now() - s.at) / s.every)), s.id); else db.run('DELETE FROM scheduled WHERE id = ?', s.id);
-      const ch = B.client.channels.cache.get(s.channel); if (ch?.isTextBased()) await ch.send({ content: s.text, allowedMentions: { parse: ['users', 'roles'] } }).catch(() => { });
+      const ch = B.client.channels.cache.get(s.channel); if (ch?.isTextBased()) { const by = await ch.guild?.members.fetch(s.author).catch(() => null), roles = isOwner(s.author) || by?.permissions.has(P.MentionEveryone); await ch.send({ content: s.text, allowedMentions: { parse: roles ? ['users', 'roles'] : ['users'] } }).catch(() => { }); }
     }
   }, 'reminders');
 

@@ -81,6 +81,13 @@ export function isMod(member, perm = P.ModerateMembers) {
 }
 export const isAdmin = m => !!m && (isOwner(m.id) || m.permissions?.has(P.ManageGuild));
 
+// may this person let bear hand out this role? returns an error text or null
+export function giveable(actor, role) {
+  const g = role.guild; if (role.managed) return `@${role.name} belongs to a bot, nobody can be given it`;
+  if (role.position >= g.members.me.roles.highest.position) return `@${role.name} is above bear's own role`;
+  if (!isOwner(actor.id) && g.ownerId !== actor.id && role.position >= actor.roles.highest.position) return `@${role.name} is as high as your own role or higher`;
+  return null;
+}
 // can `actor` act on `target`? returns an error text or null
 export function hierarchy(actor, target, me) {
   if (!target) return null;

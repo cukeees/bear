@@ -9,14 +9,14 @@ import { config } from '../config.js';
 const snipes = new Map(), edits = new Map();
 const started = Date.now();
 const CATS = {
-  '🛡️ moderation': ['ban', 'unban', 'softban', 'massban', 'kick', 'timeout', 'untimeout', 'warn', 'warnings', 'unwarn', 'clearwarns', 'case', 'note', 'purge', 'slowmode', 'lock', 'unlock', 'lockdown', 'nick', 'decancer', 'role', 'automod', 'logs'],
-  '👋 server setup': ['config', 'welcome', 'autorole', 'verify', 'rolepanel', 'ticket', 'levels', 'starboard', 'suggestions', 'tempvoice', 'counting', 'sticky', 'autoresponder', 'tag', 'schedule', 'birthday', 'channelrules'],
-  '🎵 music': ['play', 'skip', 'pause', 'resume', 'stop', 'queue', 'nowplaying', 'volume', 'loop', 'shuffle', 'seek', 'remove', 'move', 'clearqueue', 'join', 'leave', 'music'],
+  '🛡️ moderation': ['ban', 'unban', 'massban', 'kick', 'timeout', 'untimeout', 'warn', 'warnings', 'unwarn', 'case', 'note', 'purge', 'slowmode', 'lock', 'unlock', 'lockdown', 'nick', 'role', 'automod', 'protect', 'logs'],
+  '👋 server setup': ['config', 'welcome', 'autorole', 'verify', 'rolepanel', 'ticket', 'levels', 'starboard', 'suggestions', 'tempvoice', 'counting', 'sticky', 'autoresponder', 'tag', 'schedule', 'birthday', 'channelrules', 'feed'],
+  '🎵 music': ['play', 'skip', 'pause', 'resume', 'stop', 'queue', 'nowplaying', 'volume', 'loop', 'shuffle', 'seek', 'remove', 'move', 'clearqueue', 'join', 'music'],
   '☕ brew': ['brew', 'report', 'request'],
-  '🍪 levels & economy': ['rank', 'leaderboard', 'balance', 'daily', 'work', 'beg', 'pay', 'bank', 'rob', 'gamble', 'shop'],
-  '🎉 community': ['giveaway', 'poll', 'suggest', 'remind', 'afk', 'birthday', 'reports'],
-  '🧰 tools': ['help', 'ping', 'about', 'info', 'emoji', 'snipe', 'editsnipe', 'embed', 'say', 'calc', 'timestamp', 'weather', 'invite', 'color', 'dashboard'],
-  '🎲 fun': ['fun', 'hug', 'pat', 'cookie'],
+  '🍪 levels & economy': ['rank', 'leaderboard', 'balance', 'daily', 'work', 'pay', 'bank', 'rob', 'gamble', 'shop', 'bake', 'profile'],
+  '🎉 community': ['giveaway', 'poll', 'suggest', 'remind', 'afk', 'birthday', 'apply', 'confess', 'recap', 'reports'],
+  '🧰 tools': ['help', 'about', 'info', 'emoji', 'snipe', 'embed', 'say', 'calc', 'timestamp', 'weather', 'dashboard'],
+  '🎲 fun': ['fun', 'word', 'cookie'],
 };
 function helpEmbed(cat) {
   const names = CATS[cat] || [], cmds = names.map(n => B.commands.get(n)).filter(Boolean);
@@ -53,21 +53,14 @@ export function register() {
   }, { auto: i => { const q = i.options.getFocused().toLowerCase(); return [...B.commands.keys()].filter(n => n.includes(q)).sort().slice(0, 25); } });
   B.select('help', async i => i.update({ embeds: [helpEmbed(i.values[0])], components: [helpMenu(i.values[0])] }));
 
-  B.slash(new S().setName('ping').setDescription('Is bear awake?'), async i => {
-    const t = Date.now(); await say(i, '🏓 …'); say(i, embed(`🏓 **${Date.now() - t} ms** round trip · gateway **${i.client.ws.ping} ms**`, { color: COLOR.ok }));
-  });
-  B.slash(new S().setName('about').setDescription('About bear'), async i => {
+  B.slash(new S().setName('about').setDescription('About bear, its ping, and a link to add it to your server'), async i => {
     const mem = process.memoryUsage().rss / 1048576, users = i.client.guilds.cache.reduce((a, g) => a + g.memberCount, 0);
     say(i, embed(`an all-in-one bot made for **cukees** 🧸\nmoderation, automod, logs, welcome, roles, tickets, levels, economy, giveaways, music (upload a song and it plays in VC) and Brew.`, {
       title: 'bear', thumb: i.client.user.displayAvatarURL(), fields: [
         { name: 'servers', value: num(i.client.guilds.cache.size), inline: true }, { name: 'members', value: num(users), inline: true }, { name: 'commands', value: `${countAll()}`, inline: true },
-        { name: 'up for', value: dur(Date.now() - started), inline: true }, { name: 'memory', value: `${mem.toFixed(0)} MB`, inline: true }, { name: 'running on', value: `${os.platform()} · node ${process.versions.node}`, inline: true },
-        { name: 'links', value: `[dashboard](${config.dashboardUrl}) · [support](${config.supportInvite}) · [cukees.com](https://cukees.com)` }],
+        { name: 'ping', value: `${i.client.ws.ping} ms`, inline: true }, { name: 'up for', value: dur(Date.now() - started), inline: true }, { name: 'memory', value: `${mem.toFixed(0)} MB`, inline: true }, { name: 'running on', value: `${os.platform()} · node ${process.versions.node}`, inline: true },
+        { name: 'links', value: `[**add bear to your server**](${i.client.generateInvite({ scopes: [OAuth2Scopes.Bot, OAuth2Scopes.ApplicationsCommands], permissions: [P.Administrator] })}) · [dashboard](${config.dashboardUrl}) · [support](${config.supportInvite}) · [cukees.com](https://cukees.com)` }],
     }));
-  });
-  B.slash(new S().setName('invite').setDescription('Add bear to another server'), async i => {
-    const url = i.client.generateInvite({ scopes: [OAuth2Scopes.Bot, OAuth2Scopes.ApplicationsCommands], permissions: [P.Administrator] });
-    say(i, { embeds: [embed('add bear to your server 🧸', { color: COLOR.pink })], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(url).setLabel('invite bear'))] }, { ephemeral: true });
   });
   infoSlash(new S().setName('user').setDescription('Info about someone').addUserOption(o => o.setName('user').setDescription('Who')), i => userCard(i, i.options.getUser('user') || i.user));
   B.menu(new CM().setName('User info').setType(ApplicationCommandType.User), i => userCard(i, i.targetUser, true));
@@ -166,13 +159,10 @@ export function register() {
       if (a && u.id !== m.author.id) { await m.reply({ embeds: [embed(`💤 **${u.username}** is AFK: ${a.reason} (${ts(a.at)})`, { color: COLOR.info })], allowedMentions: { repliedUser: false } }).catch(() => { }); break; }
     }
   });
-  B.slash(new S().setName('snipe').setDescription('Show the last deleted message here').setDefaultMemberPermissions(P.ManageMessages), async i => {
+  B.slash(new S().setName('snipe').setDescription('Show the last deleted (or edited) message here').setDefaultMemberPermissions(P.ManageMessages).addBooleanOption(o => o.setName('edited').setDescription('The last edited one instead')), async i => {
+    if (i.options.getBoolean('edited')) { const e = edits.get(i.channelId); if (!e) return fail(i, 'Nothing was edited here lately.'); return say(i, embed(`**Before:** ${cut(e.before, 1800)}\n**After:** ${cut(e.after, 1800)}\n[jump](${e.url})`, { author: { name: e.author.tag, iconURL: e.author.displayAvatarURL() }, time: new Date(e.at) })); }
     const s = snipes.get(i.channelId); if (!s) return fail(i, 'Nothing to snipe.');
     say(i, embed(s.content || '*(file)*', { author: { name: s.author.tag, iconURL: s.author.displayAvatarURL() }, image: s.file, footer: 'deleted', time: new Date(s.at) }));
-  });
-  B.slash(new S().setName('editsnipe').setDescription('Show the last edited message here').setDefaultMemberPermissions(P.ManageMessages), async i => {
-    const s = edits.get(i.channelId); if (!s) return fail(i, 'Nothing to snipe.');
-    say(i, embed(`**Before:** ${cut(s.before, 1800)}\n**After:** ${cut(s.after, 1800)}\n[jump](${s.url})`, { author: { name: s.author.tag, iconURL: s.author.displayAvatarURL() }, time: new Date(s.at) }));
   });
   B.slash(new S().setName('say').setDescription('Make bear say something').setDefaultMemberPermissions(P.ManageMessages)
     .addStringOption(o => o.setName('text').setDescription('Text (\\n for a new line)').setRequired(true).setMaxLength(2000)).addChannelOption(o => o.setName('channel').setDescription('Where').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
@@ -200,12 +190,6 @@ export function register() {
     const v = i.options.getString('in'), d = parseTime(v), t = d ? Date.now() + d : Date.parse(v);
     if (!t || isNaN(t)) return fail(i, 'Give a duration like `2h` or a date like `2027-01-01 18:00`.');
     const s = Math.floor(t / 1000); say(i, embed(['t', 'T', 'd', 'D', 'f', 'F', 'R'].map(f => `<t:${s}:${f}> → \`<t:${s}:${f}>\``).join('\n'), { title: 'timestamps' }), { ephemeral: true });
-  });
-  B.slash(new S().setName('color').setDescription('Show a color').addStringOption(o => o.setName('hex').setDescription('e.g. #ff8fc0 (empty = random)')), async i => {
-    const h = (i.options.getString('hex') || Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0')).replace('#', '');
-    if (!/^[0-9a-f]{6}$/i.test(h)) return fail(i, 'Use a hex color like `#ff8fc0`.');
-    const n = parseInt(h, 16), r = n >> 16, g = n >> 8 & 255, b = n & 255;
-    say(i, embed(`**#${h}** · rgb(${r}, ${g}, ${b})`, { color: n, thumb: `https://singlecolorimage.com/get/${h}/200x200` }));
   });
   B.slash(new S().setName('weather').setDescription('The weather somewhere').addStringOption(o => o.setName('place').setDescription('City').setRequired(true)), async i => {
     await i.deferReply();
