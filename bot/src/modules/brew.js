@@ -1,14 +1,14 @@
 // Brew ☕: what people are listening to (Discord status or a linked Brew account), the Brew library on this PC,
 // new Brew for Windows builds announced automatically, download links. Bug reports and requests are in reports.js.
-import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } from 'discord.js';
+import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, MessageFlags } from 'discord.js';
 import crypto from 'node:crypto';
 import { B } from '../bear.js';
 import { db, settings, update } from '../db.js';
 import { config, isOwner } from '../config.js';
 import { embed, ok, fail, say, clock, cut, esc, num, ts, COLOR, sleep } from '../util.js';
 import { log } from '../log.js';
-import { npPicture } from '../npcard.js';
-import { bar } from '../icons.js';
+import { glow } from '../glow.js';
+import { bar, barColour, face } from '../icons.js';
 import { scanLibrary, searchLibrary, libCount, libState } from '../library.js';
 import { brewKey, newCode, connectUrl, waitForConnect } from '../brew-link.js';
 
@@ -41,22 +41,23 @@ async function linkedNow(userId) {
     return { title: n.title, artist: n.artist, album: n.album, cover: n.cover, pos: pos == null ? null : Math.min(pos, n.duration || pos), dur: n.duration, paused: n.paused, via: `Brew · @${j.name}` };
   } catch (e) { if (/401|403/.test(e.message)) db.run('DELETE FROM brew_links WHERE user = ?', userId); return null; }
 }
-/* the /np message: a picture made from the cover, and two buttons to vote. Real reactions need bear to be in the server; buttons
+/* the /np message: a box with a strip in the cover's colours, and two buttons to vote. Real reactions need bear to be in the server; buttons
    under its own message work everywhere, also where people only brought bear along on their own account. */
 export function voteRow(message) {
   const n = { f: 0, t: 0 }; if (message) for (const r of db.all('SELECT v, COUNT(*) AS n FROM npvotes WHERE message = ? GROUP BY v', message)) n[r.v] = r.n;
   const b = (k, e) => { const x = new ButtonBuilder().setCustomId('npv:' + k).setEmoji({ name: e }).setStyle(ButtonStyle.Secondary); return n[k] ? x.setLabel(String(n[k])) : x; };
   return new ActionRowBuilder().addComponents(b('f', '🔥'), b('t', '🗑️'));
 }
-export const draw = { npPicture }; // the tests can break this one
+export const draw = { glow }; // the tests can break this one
 async function nowMessage(user, n) {
-  const name = user.globalName || user.username, alt = cut(`${name} is listening to ${n.title}${n.artist ? ' by ' + n.artist : ''} on Brew`, 1000);
-  try {
-    const pic = await draw.npPicture({ ...n, name, avatar: user.displayAvatarURL({ extension: 'png', forceStatic: true, size: 128 }) });
-    if (pic) return { files: [new AttachmentBuilder(pic, { name: 'brew.jpg', description: alt })], components: [voteRow()] };
-  } catch (e) { log.warn('[np] picture:', e.message); }
-  const d = n.dur || 0; // no cover, or letters the fonts don't have
-  return { embeds: [embed(`### ${esc(cut(n.title, 150))}\n${esc([n.artist, n.album !== n.title ? n.album : ''].filter(Boolean).join(' · '))}${d && n.pos != null ? `\n\n${bar(n.pos / d)}\n-# ${clock(n.pos)} / ${clock(d)}` : ''}${n.paused ? ' · paused' : ''}`, { author: { name: `${name} is listening on Brew`, iconURL: user.displayAvatarURL() }, thumb: n.cover })], components: [voteRow()] };
+  const name = user.globalName || user.username, d = n.dur || 0, album = n.album && n.album !== n.title ? n.album : '', V2 = MessageFlags.IsComponentsV2, t = content => ({ type: 10, content });
+  const [g, me] = await Promise.all([n.cover ? draw.glow(n.cover).catch(e => { log.warn('[np] picture:', e.message); return null; }) : null, face(user.displayAvatarURL({ extension: 'png', forceStatic: true, size: 128 }), 4000)]);
+  const hue = g ? await barColour(g.hue, 4000) : null;
+  const words = `### ${esc(cut(n.title, 150))}\n${esc(cut(n.artist, 120))}${album ? `${n.artist ? ' · ' : ''}*${esc(cut(album, 80))}*` : ''}`.trim(), time = d && n.pos != null ? `${bar(n.pos / d, 11, hue)}\n-# ${clock(n.pos)} / ${clock(d)}${n.paused ? ' · paused' : ''}` : n.paused ? '-# paused' : '';
+  const parts = [t(`${me}${me ? '' : '-# '}${esc(name)} is listening on Brew`)];
+  if (g) parts.push({ type: 12, items: [{ media: { url: 'attachment://cover.jpg' }, description: cut(`The cover of ${n.title}`, 200) }] }, t(words)); else if (n.cover) parts.push({ type: 9, components: [t(words)], accessory: { type: 11, media: { url: n.cover } } }); else parts.push(t(words));
+  if (time) parts.push(t(time)); parts.push(voteRow().toJSON());
+  return { flags: V2, components: [{ type: 17, accent_color: g?.accent ?? COLOR.pink, components: parts }], files: g ? [new AttachmentBuilder(g.buf, { name: 'cover.jpg' })] : [], allowedMentions: { parse: [] } };
 }
 // links this Discord account to a Brew account: a page on cukees.com asks, and bear gets a login that only shows what's playing
 async function linkFlow(i, lead = '') {

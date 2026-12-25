@@ -26,7 +26,7 @@ export async function say(i, content, o = {}) {
     ? { embeds: [content instanceof EmbedBuilder ? content : embed(content, o)] } : content;
   try {
     if (i.deferred && !i.replied) return await i.editReply(payload); // a deferred reply keeps the visibility it was deferred with
-    if (o.ephemeral) payload.flags = MessageFlags.Ephemeral;
+    if (o.ephemeral) payload.flags = (Number(payload.flags) || 0) | MessageFlags.Ephemeral;
     if (i.replied) return await i.followUp(payload);
     return await i.reply(payload);
   } catch (e) { if (e.code !== 10062) throw e; } // 10062 = the interaction expired

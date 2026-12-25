@@ -1,5 +1,7 @@
 // Things to come back for: /bake (a cookie collection), /word (one word a day), blackjack, connect four, /profile and /recap.
 import crypto from 'node:crypto';
+import { bar as iconBar } from '../icons.js';
+import { glowing } from '../box.js';
 import { SlashCommandBuilder as S, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { B } from '../bear.js';
 import { db, settings, DAY } from '../db.js';
@@ -44,7 +46,7 @@ function settle(t) {
 export function four(b) { for (let r = 0; r < 6; r++) for (let c = 0; c < 7; c++) { const v = b[r][c]; if (v) for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) if ([1, 2, 3].every(k => b[r + dr * k]?.[c + dc * k] === v)) return v; } return 0; }
 const c4 = new Map(), view4 = (g, end) => ({ content: `🔴 <@${g.p[0]}> vs 🟡 <@${g.p[1]}>\n${g.b.map(r => r.map(v => ['⚫', '🔴', '🟡'][v]).join('')).join('\n')}\n1️⃣2️⃣3️⃣4️⃣5️⃣6️⃣7️⃣\n${end || `${g.turn ? '🟡' : '🔴'} <@${g.p[g.turn]}>'s turn`}`, components: end ? [] : [[0, 1, 2, 3], [4, 5, 6]].map(cs => new ActionRowBuilder().addComponents(cs.map(c => btn(`c4:${g.id}:${c}`, String(c + 1), ButtonStyle.Secondary, !!g.b[0][c])))), allowedMentions: { users: end ? [] : [g.p[g.turn]] } });
 
-const bar = (part, all, n = 12) => { const k = Math.round(Math.min(1, part / all) * n); return '▰'.repeat(k) + '▱'.repeat(n - k); };
+const bar = (part, all, n = 11) => iconBar(Math.min(1, part / all), n);
 
 export function register() {
   for (const b of db.all('SELECT * FROM bets')) give(b.guild, b.user, b.n); db.run('DELETE FROM bets'); // games cut off by a restart
@@ -100,7 +102,7 @@ export function register() {
     const f = [], add = (name, value) => f.push({ name, value: String(value), inline: true }), baked = db.get('SELECT COUNT(*) AS n FROM bakes WHERE guild = ? AND user = ? AND kind >= 0', g, u.id).n, kv = k => db.kvGet(`act:${k}:${u.id}`, 0) || 0;
     add('messages', num(l?.msgs)); add('in voice', dur((l?.voice || 0) * 60e3) || '0 min'); if (rank) add('place', `#${rank}`); if (s.economy.enabled) { add('money', `${num((e?.wallet || 0) + (e?.bank || 0))} ${s.economy.currency}`); add('collection', `${baked} of ${COOKIES.length} 🍪`); }
     if (e?.streak > 1) add('daily streak', `🔥 ${e.streak}`); if (w?.streak > 1) add('word streak', `📖 ${w.streak}`); if (kv('hug') + kv('pat')) add('love', `🫂 ${kv('hug')} · 🤲 ${kv('pat')}`); if (b) add('birthday', `🎂 ${b.day}.${b.month}.`); if (m?.joinedTimestamp) add('here since', ts(m.joinedTimestamp, 'D'));
-    return say(i, embed(`**Level ${lv.level}**\n${bar(lv.into, lv.next)} ${num(lv.into)} / ${num(lv.next)} XP`, { author: { name: m?.displayName || u.username, iconURL: u.displayAvatarURL() }, thumb: (m || u).displayAvatarURL({ size: 256 }), fields: f }));
+    return say(i, glowing(embed(`### Level ${lv.level}\n${bar(lv.into, lv.next)}\n-# ${num(lv.into)} / ${num(lv.next)} XP`, { author: { name: m?.displayName || u.username, iconURL: u.displayAvatarURL({ size: 128 }) }, fields: f }), (m || u).displayAvatarURL({ extension: 'png', forceStatic: true, size: 512 })));
   });
 
   /* what happened here */

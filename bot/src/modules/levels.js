@@ -1,4 +1,6 @@
 // Levels: XP for chatting (once a minute) and for time in voice, level-up messages, role rewards, rank + leaderboard.
+import { bar } from '../icons.js';
+import { glowing } from '../box.js';
 import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType } from 'discord.js';
 import { B } from '../bear.js';
 import { db, settings, update, DAY } from '../db.js';
@@ -31,7 +33,6 @@ async function giveXp(member, amount, channel, kind) {
   const target = s.channel ? g.channels.cache.get(s.channel) : channel;
   if (target?.isTextBased()) await target.send({ content: fill(s.message, member, { level }), allowedMentions: { users: [member.id] } }).catch(() => { });
 }
-function bar(p, n = 14) { const f = Math.round(p * n); return '🟫'.repeat(f) + '⬜'.repeat(n - f); }
 
 export const weekTop = (g, n) => db.all('SELECT user, SUM(xp) AS v FROM xpday WHERE guild = ? AND day > ? GROUP BY user ORDER BY v DESC LIMIT ?', g, new Date(Date.now() - 7 * 86400e3).toISOString().slice(0, 10), n);
 export function resetLevels(g, u) { for (const t of ['levels', 'xpday']) u ? db.run(`DELETE FROM ${t} WHERE guild = ? AND user = ?`, g, u) : db.run(`DELETE FROM ${t} WHERE guild = ?`, g); }
@@ -68,7 +69,7 @@ export function register() {
   B.slash(new S().setName('rank').setDescription('Your level (or someone else\'s)').addUserOption(o => o.setName('user').setDescription('Who')), async i => {
     const u = i.options.getUser('user') || i.user, r = row(i.guild.id, u.id), l = levelOf(r.xp);
     const pos = db.get('SELECT COUNT(*) + 1 AS n FROM levels WHERE guild = ? AND xp > ?', i.guild.id, r.xp).n;
-    say(i, embed(`**Level ${l.level}** · rank #${pos}\n${bar(l.into / l.next)}\n${num(l.into)} / ${num(l.next)} XP · ${num(r.xp)} total · ${num(r.msgs)} messages · ${dur((r.voice || 0) * 60e3)} in voice`, { author: { name: u.username, iconURL: u.displayAvatarURL() }, color: COLOR.pink }));
+    say(i, glowing(embed(`### Level ${l.level} · #${pos}\n${bar(l.into / l.next)}\n-# ${num(l.into)} / ${num(l.next)} XP to level ${l.level + 1}\n**${num(r.xp)}** XP in total · **${num(r.msgs)}** messages · **${dur((r.voice || 0) * 60e3)}** in voice`, { author: { name: u.globalName || u.username, iconURL: u.displayAvatarURL({ size: 128 }) }, color: COLOR.pink }), u.displayAvatarURL({ extension: 'png', forceStatic: true, size: 512 })));
   });
   B.slash(new S().setName('leaderboard').setDescription('Top members').addStringOption(o => o.setName('by').setDescription('Sort by').addChoices({ name: 'levels', value: 'xp' }, { name: 'cookies (economy)', value: 'money' }, { name: 'messages', value: 'msgs' }, { name: 'time in voice', value: 'voice' }, { name: 'XP this week', value: 'week' }, { name: 'invites', value: 'invites' })), async i => {
     const by = i.options.getString('by') || 'xp';

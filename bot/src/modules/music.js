@@ -1,6 +1,6 @@
 // Music: a YouTube, SoundCloud or Spotify link, a song name, or an uploaded mp3 / m4a / wav / flac (or your Brew library): bear
 // plays it in your voice channel. ffmpeg turns it straight into Opus at the channel's full bitrate (no extra steps).
-import { SlashCommandBuilder as S, ContextMenuCommandBuilder as CM, ApplicationCommandType, PermissionFlagsBits as P, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, ContainerBuilder, SectionBuilder, TextDisplayBuilder, ThumbnailBuilder, MessageFlags } from 'discord.js';
+import { SlashCommandBuilder as S, ContextMenuCommandBuilder as CM, ApplicationCommandType, PermissionFlagsBits as P, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, ContainerBuilder, SectionBuilder, TextDisplayBuilder, ThumbnailBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder, MessageFlags } from 'discord.js';
 import { joinVoiceChannel, createAudioPlayer, createAudioResource, StreamType, AudioPlayerStatus, VoiceConnectionStatus, entersState, NoSubscriberBehavior } from '@discordjs/voice';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -15,7 +15,8 @@ import { config, isOwner } from '../config.js';
 import { embed, ok, fail, say, clock, cut, esc, COLOR } from '../util.js';
 import { log } from '../log.js';
 import { song as webSong, songSite, drop, tidy, FFMPEG } from '../media.js';
-import { icon, bar } from '../icons.js';
+import { icon, bar, barColour } from '../icons.js';
+import { glow } from '../glow.js';
 import { searchLibrary, libTrack, libAlbum, libArtist, AUDIO } from '../library.js';
 
 const CACHE = path.join(config.dataDir, 'cache');
@@ -132,26 +133,27 @@ export class Player {
   }
   // the whole message: song, bar and buttons in one box
   view(first = false) {
-    const t = this.current, box = new ContainerBuilder().setAccentColor(COLOR.pink), say_ = x => new TextDisplayBuilder().setContent(x), flags = MessageFlags.IsComponentsV2;
+    const t = this.current, box = new ContainerBuilder().setAccentColor(this.current?.glow?.accent ?? COLOR.pink), say_ = x => new TextDisplayBuilder().setContent(x), flags = MessageFlags.IsComponentsV2;
     if (!t) return { flags, components: [box.addTextDisplayComponents(say_('that was the last song 🧸\n-# `/play` for more'))], files: [], attachments: [] };
     const pos = Math.min(this.position, t.duration || 1e9), d = t.duration || 0, files = [], next = this.queue[this.index + 1], left = this.queue.length - this.index - 1;
     const by = t.by ? this.guild.members.cache.get(t.by)?.displayName || 'someone' : '';
-    let cover = t.coverUrl || null; if (!cover && t.cover) { if (first || !this.coverAt) { files.push(new AttachmentBuilder(t.cover, { name: 'cover' + path.extname(t.cover) })); cover = 'attachment://cover' + path.extname(t.cover); } else cover = this.coverAt; }
+    let cover = t.coverUrl || null; if (t.glow) { if (first || !this.coverAt) { files.push(new AttachmentBuilder(t.glow.buf, { name: 'glow.jpg' })); cover = 'attachment://glow.jpg'; } else cover = this.coverAt; } else if (!cover && t.cover) { if (first || !this.coverAt) { files.push(new AttachmentBuilder(t.cover, { name: 'cover' + path.extname(t.cover) })); cover = 'attachment://cover' + path.extname(t.cover); } else cover = this.coverAt; }
     const name = say_(`### ${esc(cut(t.title, 100))}\n${esc(cut([t.artist, t.album].filter(Boolean).join(' · '), 120)) || '-# '}${by ? `\n-# added by ${esc(by)}` : ''}`.replace('\n-# \n', '\n'));
-    if (cover) box.addSectionComponents(new SectionBuilder().addTextDisplayComponents(name).setThumbnailAccessory(new ThumbnailBuilder().setURL(cover))); else box.addTextDisplayComponents(name);
+    if (cover && t.glow) box.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(cover))).addTextDisplayComponents(name); else if (cover) box.addSectionComponents(new SectionBuilder().addTextDisplayComponents(name).setThumbnailAccessory(new ThumbnailBuilder().setURL(cover))); else box.addTextDisplayComponents(name);
     const extra = [this.paused ? 'paused' : '', this.volume !== 100 ? `volume ${this.volume}%` : '', next ? `next: ${esc(cut(next.title, 45))}${left > 1 ? ` (+${left - 1})` : ''}` : ''].filter(Boolean).join(' · ');
-    box.addTextDisplayComponents(say_(`${d ? `${bar(pos / d)}\n-# ${clock(pos)} / ${clock(d)}` : `-# ${clock(pos)}`}${extra ? ` · ${extra}` : ''}`));
+    box.addTextDisplayComponents(say_(`${d ? `${bar(pos / d, 11, t.glow?.hue)}\n-# ${clock(pos)} / ${clock(d)}` : `-# ${clock(pos)}`}${extra ? ` · ${extra}` : ''}`));
     box.addActionRowComponents(this.controls());
     return { flags, components: [box], files, allowedMentions: { parse: [] } };
   }
   remember(m) { // the address of the cover once it is on Discord, so it isn't sent again with every update
     const find = o => { if (!o || typeof o !== 'object') return null; if (typeof o.media?.url === 'string' && o.media.url.startsWith('https://')) return o.media.url; for (const v of Object.values(o)) { const r = find(v); if (r) return r; } return null; };
-    const t = this.current; this.coverAt = find((m?.components || []).map(c => c.toJSON ? c.toJSON() : c)) || (t?.cover ? 'attachment://cover' + path.extname(t.cover) : null);
+    const t = this.current; this.coverAt = find((m?.components || []).map(c => c.toJSON ? c.toJSON() : c)) || (t?.glow ? 'attachment://glow.jpg' : t?.cover ? 'attachment://cover' + path.extname(t.cover) : null);
   }
   async announce() {
     if (!this.text || !settings(this.guild).music.announce) return;
     const old = this.npMsg; this.npMsg = null; this.coverAt = null; if (old) old.delete().catch(() => { });
-    const t = this.current, m = await this.text.send(this.view(true)).catch(e => { log.warn('[music] card:', e.message); return null; });
+    const t = this.current; if (t && t.glow === undefined) { t.glow = null; const src = t.cover || t.coverUrl; if (src) { t.glow = await glow(src).catch(() => null); if (t.glow) await barColour(t.glow.hue); } if (t !== this.current) return; }
+    const m = await this.text.send(this.view(true)).catch(e => { log.warn('[music] card:', e.message); return null; });
     if (t !== this.current) return m?.delete().catch(() => { }); this.npMsg = m; this.remember(m);
   }
   async updateNp(done) {

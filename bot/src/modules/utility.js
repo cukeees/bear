@@ -1,4 +1,5 @@
 // Everyday tools: help, ping, info cards, avatar, polls, AFK, snipe, embeds, say, calc, timestamps, weather, emojis, bookmarks.
+import { glowing } from '../box.js';
 import { SlashCommandBuilder as S, ContextMenuCommandBuilder as CM, ApplicationCommandType, PermissionFlagsBits as P, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, OAuth2Scopes } from 'discord.js';
 import os from 'node:os';
 import { B } from '../bear.js';
@@ -83,14 +84,15 @@ export function register() {
   }
   infoSlash(new S().setName('server').setDescription('Info about this server'), async i => {
     const g = i.guild, owner = await g.fetchOwner().catch(() => null), ch = g.channels.cache;
-    say(i, embed(g.description || '', {
-      title: g.name, thumb: g.iconURL({ size: 512 }), image: g.bannerURL({ size: 1024 }), fields: [
+    const card = embed(g.description || '', {
+      title: g.name, thumb: g.bannerURL() ? g.iconURL({ size: 512 }) : null, image: g.bannerURL({ size: 1024 }), fields: [
         { name: 'owner', value: owner ? `${owner}` : '?', inline: true }, { name: 'made', value: ts(g.createdTimestamp, 'D'), inline: true }, { name: 'members', value: num(g.memberCount), inline: true },
         { name: 'channels', value: `${ch.filter(c => c.type === ChannelType.GuildText).size} text · ${ch.filter(c => c.isVoiceBased()).size} voice · ${ch.filter(c => c.type === ChannelType.GuildCategory).size} categories`, inline: true },
         { name: 'roles', value: String(g.roles.cache.size - 1), inline: true }, { name: 'emojis', value: `${g.emojis.cache.size} · stickers ${g.stickers.cache.size}`, inline: true },
         { name: 'boosts', value: `${g.premiumSubscriptionCount || 0} (level ${g.premiumTier})`, inline: true }, { name: 'verification', value: String(['none', 'low', 'medium', 'high', 'highest'][g.verificationLevel]), inline: true },
         { name: 'id', value: `\`${g.id}\``, inline: true }, g.vanityURLCode && { name: 'vanity', value: `discord.gg/${g.vanityURLCode}`, inline: true }],
-    }));
+    });
+    say(i, g.iconURL() && !g.bannerURL() ? glowing(card, g.iconURL({ extension: 'png', forceStatic: true, size: 512 })) : card);
   });
   infoSlash(new S().setName('members').setDescription('How many members'), async i => {
     await i.guild.members.fetch().catch(() => { }); const all = i.guild.members.cache, bots = all.filter(m => m.user.bot).size;

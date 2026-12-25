@@ -3,6 +3,7 @@ import { Collection, InteractionType, ApplicationCommandType } from 'discord.js'
 import { log } from './log.js';
 import { fail } from './util.js';
 import { isOwner } from './config.js';
+import { dress } from './box.js';
 
 export const B = {
   client: null,
@@ -45,6 +46,7 @@ export const B = {
 
   async dispatch(i) {
     try {
+      if (!i.isAutocomplete()) dress(i);
       if (i.isChatInputCommand()) {
         const c = this.commands.get(i.commandName);
         if (!c) return;
