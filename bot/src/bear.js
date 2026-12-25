@@ -13,6 +13,7 @@ export const B = {
   terminal: new Collection(), // dashboard terminal commands: name → { help, run, owner }
   timers: [],
   modules: [],
+  quiet: new Set(),           // messages bear removes itself without a "message deleted" log entry
 
   groups: new Map(),          // name → { description, subs: Map(sub → { data, run, auto }) } for /fun 8ball, /info user …
   slash(data, run, o = {}) {

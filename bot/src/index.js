@@ -7,6 +7,7 @@ import { log } from './log.js';
 import { db } from './db.js';
 import { B } from './bear.js';
 import * as dash from './dashboard-link.js';
+import { loadIcons } from './icons.js';
 
 if (!config.token) {
   log.error('No bot token. Open the .env file next to package.json and paste your token after DISCORD_TOKEN= (see SETUP.md).');
@@ -20,7 +21,7 @@ const client = new Client({
 });
 B.client = client;
 
-const MODULES = ['logging', 'moderation', 'automod', 'welcome', 'roles', 'tickets', 'levels', 'economy', 'utility', 'fun', 'community', 'channels', 'music', 'brew', 'reports', 'extras', 'games', 'protect', 'config'];
+const MODULES = ['logging', 'moderation', 'automod', 'welcome', 'roles', 'tickets', 'levels', 'economy', 'utility', 'fun', 'community', 'channels', 'music', 'clips', 'brew', 'reports', 'extras', 'games', 'protect', 'config'];
 for (const m of MODULES) {
   const mod = await import(`./modules/${m}.js`);
   mod.register();
@@ -49,6 +50,7 @@ client.once(Events.ClientReady, async c => {
     if (!types['1']) { await c.rest.patch('/applications/@me', { body: { integration_types_config: { 0: types['0'] || {}, 1: { oauth2_install_params: { scopes: ['applications.commands'], permissions: '0' } } } } }); log.ok('bear can now be added to your own Discord account'); }
     log.info(`use /np in any server: https://discord.com/oauth2/authorize?client_id=${app.id}&integration_type=1&scope=applications.commands`);
   } catch (e) { B.userInstall = false; log.warn('/np only works where bear is a member: turn on "User Install" in the Developer Portal → Installation, then restart bear.', e.message); }
+  await loadIcons(c);
   await B.syncCommands().catch(e => log.error('could not send the commands to Discord:', e.message));
   // the avatar from assets/avatar.png, once (Discord limits how often it can change)
   try {
@@ -85,4 +87,10 @@ process.on('uncaughtException', e => log.error('[crash avoided]', e));
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { log.info('bye 🧸'); client.destroy().finally(() => process.exit(0)); });
 
 log.info(`starting bear · ${B.commands.size} commands, ${B.menus.size} right-click actions, ${B.terminal.size} terminal commands`);
-await client.login(config.token);
+try { await client.login(config.token); } catch (e) {
+  const m = String(e?.message || e);
+  if (e?.code === 'TokenInvalid' || /invalid token/i.test(m)) log.error('Discord doesn\'t accept the bot token. Developer Portal → your app → Bot → Reset Token, paste the new one after DISCORD_TOKEN= in .env (no spaces, no quotes), save, start again.');
+  else if (/disallowed intents/i.test(m)) log.error('Three switches are still off. Developer Portal → your app → Bot → Privileged Gateway Intents: turn on Presence, Server Members and Message Content, save, start again.');
+  else log.error('Could not log in to Discord:', m);
+  process.exit(1);
+}

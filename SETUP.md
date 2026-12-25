@@ -53,7 +53,8 @@ Server admins (people with Manage Server) can log in with `/dashboard` too. They
 ## 6. Music
 
 - `/play file:` upload an mp3, m4a, wav, flac or ogg (up to 5 at once). bear plays it in your voice channel.
-- `/play song:` start typing and pick from your Brew library, including whole albums and artists.
+- `/play song:` a YouTube, SoundCloud or Spotify link, or just the name of a song. With `BREW_MUSIC_DIRS` set it also finds your Brew library, whole albums and artists.
+- Video links (TikTok, X, Instagram, Reddit, YouTube up to 3 minutes…) turn into the video itself. `/clips off` stops that, `/clips channel` leaves one channel alone.
 - Right-click a message with audio files → **Apps → Play in voice**.
 - Buttons on the now-playing card: back, pause, skip, stop, loop, ±10 s, shuffle, volume.
 - **Quality:** bear sends Opus at the voice channel's bitrate. Set your channel's bitrate to the maximum (Edit Channel → Bitrate: 96 kbps normally, up to 384 kbps with boosts). Volume 100% means the file goes through untouched.
@@ -90,6 +91,18 @@ bear runs anywhere Node runs. When you want it online while your PC is off:
 | VPS (e.g. Hetzner) | A full Linux server: most control, but you maintain it | ~€5.50+/month |
 
 To move: copy the `bot` folder **including `.env` and the `data` folder** (that keeps all settings, levels, cases and the dashboard pairing), then start it there with `npm install` and `npm start`.
-Your Brew library folders only exist on your PC, so on a server `/play song:` needs the music copied there too. Uploads and links work anywhere.
+Your Brew library folders only exist on your PC, so on a server your own songs have to be uploaded. Links and names work anywhere.
 
-On a panel host like PebbleHost: upload the files, choose Node.js 22 or newer and `index.js` as the start file. To update later, stop bear, upload the new files over the old ones, **keep `.env`, `data` and your pictures in `assets`**, and start it again.
+## 10. PebbleHost, from zero
+
+`bear-UPLOAD-TO-PEBBLEHOST.zip` holds exactly what goes there: `.env`, `index.js`, `package.json`, `package-lock.json`, `src`, `assets`.
+
+1. Do step 2 above (make the bot, copy the token, switch on the three intents, add bear to your server).
+2. Unzip the file on your PC. Put a square picture called `avatar.png` into `assets` if you want one.
+3. Open `.env` with Notepad, paste the token right after `DISCORD_TOKEN=` (no spaces, no quotes), save.
+4. In the PebbleHost panel: choose Node.js 22 or newer (22.13+), delete the sample files, and upload everything **from inside** the unzipped folder in the File Manager, so `package.json` is at the top and not in another folder.
+5. Set the start file to `index.js` and press Start. The packages install by themselves.
+6. The console shows `bear is online` and a pairing code: step 4 above.
+
+Never upload `node_modules`. bear makes the `data` folder by itself: it holds levels, settings and cases, so download a copy now and then.
+To update: stop bear, upload the files from `bear-update.zip` over the old ones (there is no `.env` in it), start. Keep `.env` and `data`.

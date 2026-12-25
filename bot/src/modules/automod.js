@@ -58,7 +58,7 @@ export function check(msg, s) {
 
 async function punish(msg, why, s) {
   const a = s.automod, m = msg.member;
-  await msg.delete().catch(() => { });
+  msg.bearRemoved = true; await msg.delete().catch(() => { });
   const note = await msg.channel.send({ content: `${msg.author}`, embeds: [embed(`🧸 Your message was removed for **${why}**.`, { color: COLOR.warn })] }).catch(() => null);
   if (note) setTimeout(() => note.delete().catch(() => { }), 6000);
   const reason = `[automod] ${why}`;

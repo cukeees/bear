@@ -51,6 +51,7 @@ export function register() {
   B.on('inviteDelete', inv => cacheInvites(inv.guild));
 
   B.on('messageDelete', async m => {
+    if (B.quiet.delete(m.id)) return;
     if (!m.guild || m.author?.bot || m.partial && !m.content) return;
     const files = m.attachments.size ? `\n**Files:** ${m.attachments.map(a => a.name).join(', ')}` : '';
     sendLog(m.guild, 'messages', embed(`🗑️ **Message deleted** in ${m.channel}\n**Author:** ${who(m.author)}${files}\n\n${cut(m.content || '*(no text)*', 3500)}`, { color: COLOR.bad, time: true, footer: `message ${m.id}` }));

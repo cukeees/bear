@@ -1,8 +1,7 @@
-// Music: upload an mp3 / m4a / wav / flac (or pick a song from your Brew library, or paste a direct audio link) and bear
+// Music: a YouTube, SoundCloud or Spotify link, a song name, or an uploaded mp3 / m4a / wav / flac (or your Brew library): bear
 // plays it in your voice channel. ffmpeg turns it straight into Opus at the channel's full bitrate (no extra steps).
-import { SlashCommandBuilder as S, ContextMenuCommandBuilder as CM, ApplicationCommandType, PermissionFlagsBits as P, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } from 'discord.js';
+import { SlashCommandBuilder as S, ContextMenuCommandBuilder as CM, ApplicationCommandType, PermissionFlagsBits as P, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, ContainerBuilder, SectionBuilder, TextDisplayBuilder, ThumbnailBuilder, MessageFlags } from 'discord.js';
 import { joinVoiceChannel, createAudioPlayer, createAudioResource, StreamType, AudioPlayerStatus, VoiceConnectionStatus, entersState, NoSubscriberBehavior } from '@discordjs/voice';
-import ffmpegPath from 'ffmpeg-static';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -15,15 +14,18 @@ import { settings, update } from '../db.js';
 import { config, isOwner } from '../config.js';
 import { embed, ok, fail, say, clock, cut, esc, COLOR } from '../util.js';
 import { log } from '../log.js';
+import { song as webSong, songSite, drop, tidy, FFMPEG } from '../media.js';
+import { icon, bar } from '../icons.js';
 import { searchLibrary, libTrack, libAlbum, libArtist, AUDIO } from '../library.js';
 
 const CACHE = path.join(config.dataDir, 'cache');
 fs.mkdirSync(CACHE, { recursive: true });
-const FFMPEG = process.env.FFMPEG_PATH || ffmpegPath || 'ffmpeg';
 export const players = new Map(); // guildId → Player
 
 /* ---------------- getting songs ---------------- */
-const NO_STREAMING = /(?:youtube\.com|youtu\.be|spotify\.com|soundcloud\.com|music\.apple\.com|deezer\.com|tidal\.com)/i;
+const NO_STREAMING = /(?:music\.apple\.com|deezer\.com|tidal\.com)/i;
+export const web = { song: webSong }; // the tests put a pretend download here
+async function fromWeb(q, by) { const s = await web.song(q); return { ...s, by, temp: true, source: 'web', cover: null, quality: '' }; }
 async function download(url, name, by) {
   const ext = (path.extname(new URL(url).pathname) || path.extname(name || '') || '.audio').toLowerCase().slice(0, 6);
   const file = path.join(CACHE, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`);
@@ -52,12 +54,18 @@ async function trackFromFile(file, o = {}) {
 const fromLib = (row, by) => trackFromFile(row.path, { by, source: 'brew' });
 
 /* ---------------- the player for one server ---------------- */
-class Player {
+export class Player {
   constructor(guild) {
     this.guild = guild; this.queue = []; this.index = 0; this.loop = 'off'; this.volume = settings(guild).music.volume || 100;
     this.conn = null; this.proc = null; this.offset = 0; this.text = null; this.npMsg = null; this.idleTimer = null; this.aloneTimer = null; this.stopping = false;
-    this.audio = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause } });
-    this.audio.on(AudioPlayerStatus.Idle, () => { if (!this.stopping && !this.seeking && this.current) this.next(true); });
+    this.audio = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Pause, maxMissedFrames: 250 } });
+    this.audio.on(AudioPlayerStatus.Idle, old => {
+      if (this.stopping || this.seeking || !this.current) return;
+      // the sound stopped although ffmpeg wasn't done: carry on from there instead of jumping to the next song
+      const t = this.current, at = this.offset + (old.resource?.playbackDuration || 0) / 1000;
+      if (this.proc && this.proc.exitCode !== 0 && t.duration - at > 3 && (t.tries = (t.tries || 0) + 1) <= 3) { log.warn(`[music] ${t.title}: the sound stopped at ${clock(at)}, carrying on`); return this.start(at); }
+      this.next(true);
+    });
     this.audio.on('error', e => { log.warn(`[music] ${this.guild.name}: ${e.message}`); });
   }
   get current() { return this.queue[this.index] || null; }
@@ -85,7 +93,9 @@ class Player {
     if (seek > 0) args.push('-ss', String(seek));
     args.push('-i', t.file, '-map', '0:a:0', '-vn');
     if (this.volume !== 100) args.push('-af', `volume=${(this.volume / 100).toFixed(2)}`);
-    args.push('-c:a', 'libopus', '-b:a', String(this.bitrate()), '-vbr', 'on', '-compression_level', '10', '-frame_duration', '20', '-application', 'audio', '-ar', '48000', '-ac', '2', '-f', 'ogg', 'pipe:1');
+    args.push('-c:a', 'libopus', '-b:a', String(this.bitrate()), '-vbr', 'on', '-compression_level', '10', '-frame_duration', '20', '-application', 'audio', '-ar', '48000', '-ac', '2', '-page_duration', '20000', '-f', 'ogg', 'pipe:1');
+    // page_duration: one packet per Ogg page. With the normal pages, loud songs at 384 kbps make packets that run over into
+    // the next page; the reader in prism-media can't put those together, froze, and the song was skipped (always the same ones).
     const p = this.proc = spawn(FFMPEG, args, { windowsHide: true });
     p.stderr.on('data', d => log.warn(`[ffmpeg] ${String(d).trim().slice(0, 300)}`));
     p.on('error', e => log.error('[ffmpeg] could not start', e.message));
@@ -117,29 +127,39 @@ class Player {
     if (why) log.info(`[music] ${this.guild.name}: left (${why})`);
   }
   controls(off) {
-    const b = (id, emoji, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId('mu:' + id).setEmoji(emoji).setStyle(style).setDisabled(!!off);
-    return [new ActionRowBuilder().addComponents(b('back', '⏮️'), b('pause', this.paused ? '▶️' : '⏸️', ButtonStyle.Primary), b('skip', '⏭️'), b('stop', '⏹️', ButtonStyle.Danger), b('loop', this.loop === 'track' ? '🔂' : '🔁', this.loop === 'off' ? ButtonStyle.Secondary : ButtonStyle.Success)),
-      new ActionRowBuilder().addComponents(b('back10', '⏪'), b('fwd10', '⏩'), b('shuffle', '🔀'), b('voldown', '🔉'), b('volup', '🔊'))];
+    const b = (id, ic, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId('mu:' + id).setEmoji(icon(ic)).setStyle(style).setDisabled(!!off);
+    return new ActionRowBuilder().addComponents(b('back', 'back'), b('pause', this.paused ? 'play' : 'pause'), b('skip', 'next'), b('loop', { off: 'loop', queue: 'loopall', track: 'loopone' }[this.loop]), b('stop', 'stop'));
   }
-  card() {
-    const t = this.current; if (!t) return { embed: embed('the queue is empty 🧸 · `/play` to add songs', { color: COLOR.info }), files: [] };
-    const pos = this.position, d = t.duration || 0, n = 18, f = d ? Math.min(n, Math.round(pos / d * n)) : 0;
-    const files = t.cover ? [new AttachmentBuilder(t.cover, { name: 'cover' + path.extname(t.cover) })] : [];
-    const up = this.queue.slice(this.index + 1, this.index + 4).map((x, k) => `\`${this.index + k + 2}.\` ${cut(x.title, 45)}${x.artist ? ` · ${cut(x.artist, 25)}` : ''}`).join('\n');
-    return {
-      files, embed: embed(`**${esc(cut(t.title, 120))}**${t.artist ? `\n${esc(t.artist)}` : ''}${t.album ? ` · *${esc(cut(t.album, 60))}*` : ''}\n\n\`${clock(pos)}\` ${'▬'.repeat(f)}🔘${'▬'.repeat(n - f)} \`${clock(d)}\`\n${this.paused ? '⏸️ paused' : '▶️ playing'} · 🔊 ${this.volume}% · ${this.loop === 'off' ? 'no loop' : this.loop === 'track' ? '🔂 song' : '🔁 queue'} · ${Math.round(this.bitrate() / 1000)} kbps opus${t.quality ? `\n-# file: ${t.quality}` : ''}${up ? `\n\n**up next**\n${up}` : ''}`,
-        { title: t.source === 'brew' ? '☕ from Brew' : '🎵 now playing', thumb: t.cover ? 'attachment://cover' + path.extname(t.cover) : null, footer: `${this.index + 1} of ${this.queue.length}${t.by ? ' · added by ' + (this.guild.members.cache.get(t.by)?.displayName || 'someone') : ''}`, color: COLOR.pink }),
-    };
+  // the whole message: song, bar and buttons in one box
+  view(first = false) {
+    const t = this.current, box = new ContainerBuilder().setAccentColor(COLOR.pink), say_ = x => new TextDisplayBuilder().setContent(x), flags = MessageFlags.IsComponentsV2;
+    if (!t) return { flags, components: [box.addTextDisplayComponents(say_('that was the last song 🧸\n-# `/play` for more'))], files: [], attachments: [] };
+    const pos = Math.min(this.position, t.duration || 1e9), d = t.duration || 0, files = [], next = this.queue[this.index + 1], left = this.queue.length - this.index - 1;
+    const by = t.by ? this.guild.members.cache.get(t.by)?.displayName || 'someone' : '';
+    let cover = t.coverUrl || null; if (!cover && t.cover) { if (first || !this.coverAt) { files.push(new AttachmentBuilder(t.cover, { name: 'cover' + path.extname(t.cover) })); cover = 'attachment://cover' + path.extname(t.cover); } else cover = this.coverAt; }
+    const name = say_(`### ${esc(cut(t.title, 100))}\n${esc(cut([t.artist, t.album].filter(Boolean).join(' · '), 120)) || '-# '}${by ? `\n-# added by ${esc(by)}` : ''}`.replace('\n-# \n', '\n'));
+    if (cover) box.addSectionComponents(new SectionBuilder().addTextDisplayComponents(name).setThumbnailAccessory(new ThumbnailBuilder().setURL(cover))); else box.addTextDisplayComponents(name);
+    const extra = [this.paused ? 'paused' : '', this.volume !== 100 ? `volume ${this.volume}%` : '', next ? `next: ${esc(cut(next.title, 45))}${left > 1 ? ` (+${left - 1})` : ''}` : ''].filter(Boolean).join(' · ');
+    box.addTextDisplayComponents(say_(`${d ? `${bar(pos / d)}\n-# ${clock(pos)} / ${clock(d)}` : `-# ${clock(pos)}`}${extra ? ` · ${extra}` : ''}`));
+    box.addActionRowComponents(this.controls());
+    return { flags, components: [box], files, allowedMentions: { parse: [] } };
+  }
+  remember(m) { // the address of the cover once it is on Discord, so it isn't sent again with every update
+    const find = o => { if (!o || typeof o !== 'object') return null; if (typeof o.media?.url === 'string' && o.media.url.startsWith('https://')) return o.media.url; for (const v of Object.values(o)) { const r = find(v); if (r) return r; } return null; };
+    const t = this.current; this.coverAt = find((m?.components || []).map(c => c.toJSON ? c.toJSON() : c)) || (t?.cover ? 'attachment://cover' + path.extname(t.cover) : null);
   }
   async announce() {
     if (!this.text || !settings(this.guild).music.announce) return;
-    const c = this.card();
-    if (this.npMsg) await this.npMsg.edit({ components: this.controls(true) }).catch(() => { });
-    this.npMsg = await this.text.send({ embeds: [c.embed], files: c.files, components: this.controls() }).catch(() => null);
+    const old = this.npMsg; this.npMsg = null; this.coverAt = null; if (old) old.delete().catch(() => { });
+    const t = this.current, m = await this.text.send(this.view(true)).catch(e => { log.warn('[music] card:', e.message); return null; });
+    if (t !== this.current) return m?.delete().catch(() => { }); this.npMsg = m; this.remember(m);
   }
-  async updateNp(done) { if (this.npMsg) { const c = this.card(); await this.npMsg.edit({ embeds: [c.embed], components: this.controls(done), ...(done ? { files: [], attachments: [] } : {}) }).catch(() => { }); } }
+  async updateNp(done) {
+    const m = this.npMsg; if (!m) return; if (done && this.current) { this.npMsg = null; return m.delete().catch(() => { }); }
+    const v = this.view(); if (v.files.length === 0 && this.current) delete v.files; await m.edit(v).catch(() => { }); if (done) this.npMsg = null;
+  }
 }
-function cleanup(t) { if (t?.temp) { fsp.unlink(t.file).catch(() => { }); if (t.cover) fsp.unlink(t.cover).catch(() => { }); } }
+function cleanup(t) { if (t?.dir) return drop(t.dir); if (t?.temp) { fsp.unlink(t.file).catch(() => { }); if (t.cover) fsp.unlink(t.cover).catch(() => { }); } }
 const get = guild => players.get(guild.id);
 
 async function needVoice(i, join = true) {
@@ -175,14 +195,13 @@ const timeArg = s => { if (/^\d+$/.test(s)) return +s; const p = s.split(':').ma
 
 export function register() {
   const fileOpt = (o, n, req) => o.setName(n).setDescription('An audio file: mp3, m4a, wav, flac, ogg…').setRequired(!!req);
-  B.slash(new S().setName('play').setDescription('Play a song in your voice channel: upload a file, pick from Brew, or paste a link')
+  B.slash(new S().setName('play').setDescription('Play a song in your voice channel: a link, a song name or a file')
+    .addStringOption(o => o.setName('song').setDescription('A YouTube, SoundCloud or Spotify link, or just the name of a song').setMaxLength(500).setAutocomplete(config.brewDirs.length > 0))
     .addAttachmentOption(o => fileOpt(o, 'file'))
-    .addStringOption(o => o.setName('song').setDescription('A song from the Brew library').setAutocomplete(true))
-    .addStringOption(o => o.setName('link').setDescription('A direct link to an audio file'))
     .addAttachmentOption(o => fileOpt(o, 'file2')).addAttachmentOption(o => fileOpt(o, 'file3')).addAttachmentOption(o => fileOpt(o, 'file4')).addAttachmentOption(o => fileOpt(o, 'file5'))
     .addBooleanOption(o => o.setName('next').setDescription('Play it right after the current song')), async i => {
-    const files = ['file', 'file2', 'file3', 'file4', 'file5'].map(k => i.options.getAttachment(k)).filter(Boolean), song = i.options.getString('song'), link = i.options.getString('link');
-    if (!files.length && !song && !link) return fail(i, 'Upload a file, pick a `song` from Brew, or paste a `link`.');
+    const files = ['file', 'file2', 'file3', 'file4', 'file5'].map(k => i.options.getAttachment(k)).filter(Boolean), song = i.options.getString('song')?.trim();
+    if (!files.length && !song) return fail(i, 'Paste a link, type a song name, or upload a file.');
     const vc = await needVoice(i); if (!vc) return;
     await i.deferReply();
     const tracks = [];
@@ -197,18 +216,17 @@ export function register() {
         else if (song.startsWith('al:') || song.startsWith('ar:')) {
           const [kind, ...rest] = song.split(':'); const rows = kind === 'al' ? libAlbum(...rest.join(':').split('\u0001')) : libArtist(rest.join(':'));
           for (const r of rows.slice(0, 200)) tracks.push(await fromLib(r, i.user.id));
-        } else { const row = searchLibrary(song, 1)[0]; if (!row) throw new Error('I couldn\'t find that in the Brew library'); tracks.push(await fromLib(row, i.user.id)); }
-      }
-      if (link) {
-        if (NO_STREAMING.test(link)) throw new Error('streaming sites like YouTube or Spotify don\'t work: upload the file instead, or add it to your Brew library');
-        if (!/^https?:\/\//.test(link)) throw new Error('that isn\'t a link');
-        tracks.push(await download(link, '', i.user.id));
+        } else if (/^https?:\/\//i.test(song)) {
+          if (NO_STREAMING.test(song)) throw new Error('Apple Music, Deezer and Tidal links don\'t work. Type the name of the song instead');
+          tracks.push(songSite(song) ? await fromWeb(song, i.user.id) : await download(song, '', i.user.id));
+        } else { const row = config.brewDirs.length ? searchLibrary(song, 1)[0] : null; tracks.push(row ? await fromLib(row, i.user.id) : await fromWeb(song, i.user.id)); }
       }
     } catch (e) { tracks.forEach(cleanup); return say(i, `❌ ${e.message}`, { color: COLOR.bad }); }
     if (!tracks.length) return say(i, '❌ Nothing to play.', { color: COLOR.bad });
     const r = await enqueue(i.guild, vc, i.channel, tracks, i.options.getBoolean('next')).catch(e => ({ error: e.message }));
     if (r.error) { tracks.forEach(cleanup); return say(i, `❌ ${r.error}`, { color: COLOR.bad }); }
     log.info(`[music] ${i.guild.name}: ${i.user.tag} added ${tracks.length} (${tracks.map(t => t.title).join(', ').slice(0, 200)})`);
+    if (r.started && r.p.npMsg && i.deleteReply) return i.deleteReply().catch(() => { }); // the card says it all
     say(i, playedMsg(r, tracks), { color: COLOR.ok });
   }, {
     auto: i => {
@@ -248,7 +266,7 @@ export function register() {
     b => b.addIntegerOption(o => o.setName('from').setDescription('From').setRequired(true).setMinValue(1)).addIntegerOption(o => o.setName('to').setDescription('To').setRequired(true).setMinValue(1)));
   B.slash(new S().setName('nowplaying').setDescription('What\'s playing in voice right now'), async i => {
     const p = get(i.guild); if (!p?.current) return fail(i, 'Nothing is playing. (For what someone hears in Brew: `/brew nowplaying`.)');
-    const c = p.card(); say(i, { embeds: [c.embed], files: c.files, components: p.controls() });
+    const at = p.coverAt; p.coverAt = null; const v = p.view(true); p.coverAt = at; say(i, v);
   });
   B.slash(new S().setName('queue').setDescription('The songs coming up').addIntegerOption(o => o.setName('page').setDescription('Page').setMinValue(1)), async i => {
     const p = get(i.guild); if (!p?.queue.length) return fail(i, 'The queue is empty.');
@@ -273,20 +291,20 @@ export function register() {
   });
 
   B.button('mu', async (i, act) => {
-    const p = get(i.guild); if (!p) return i.update({ components: [] }).catch(() => { });
+    const p = get(i.guild); if (!p?.current) { await i.deferUpdate(); return i.message?.delete?.().catch(() => { }); }
     if (!isOwner(i.user.id) && !i.member.permissions.has(P.ManageChannels) && i.member.voice.channelId !== p.channel?.id) return fail(i, 'Join the voice channel to use the buttons.');
     if (act === 'pause') p.paused ? p.audio.unpause() : p.audio.pause();
-    if (act === 'skip') await p.next();
-    if (act === 'back') { if (p.position > 5 || p.index === 0) p.seekTo(0); else { p.index--; p.start(); } }
-    if (act === 'stop') { p.destroy('stopped'); return i.update({ components: p.controls(true) }).catch(() => { }); }
+    if (act === 'skip') { await i.deferUpdate(); await p.next(); if (p.npMsg?.id !== i.message.id) i.message.delete?.().catch(() => { }); return; }
+    if (act === 'back') { if (p.position > 5 || p.index === 0) p.seekTo(0); else { p.index--; p.start(); await i.deferUpdate(); return p.announce(); } }
+    if (act === 'stop') { await i.deferUpdate(); p.destroy('stopped'); return i.message?.delete?.().catch(() => { }); }
     if (act === 'loop') p.loop = { off: 'queue', queue: 'track', track: 'off' }[p.loop];
     if (act === 'shuffle') { const rest = p.queue.splice(p.index + 1).sort(() => Math.random() - 0.5); p.queue.push(...rest); }
     if (act === 'back10') p.seekTo(p.position - 10);
     if (act === 'fwd10') p.seekTo(p.position + 10);
     if (act === 'voldown') p.setVolume(Math.max(10, p.volume - 10));
     if (act === 'volup') p.setVolume(Math.min(200, p.volume + 10));
-    if (act === 'skip' && p.npMsg?.id !== i.message.id) return i.deferUpdate();
-    const c = p.card(); await i.update({ embeds: [c.embed], components: p.controls(!p.current) }).catch(() => { });
+    if (p.npMsg?.id !== i.message.id) { await i.deferUpdate(); return p.updateNp(); }
+    const v = p.view(); if (!v.files.length) delete v.files; await i.update(v).catch(() => { });
   });
 
   // leave when alone for 2 minutes (unless "stay" is on)
@@ -302,7 +320,8 @@ export function register() {
   // old downloads
   B.every(3600e3, async () => {
     const inUse = new Set([...players.values()].flatMap(p => p.queue.flatMap(t => [t.file, t.cover])));
-    for (const f of await fsp.readdir(CACHE).catch(() => [])) { const full = path.join(CACHE, f); const st = await fsp.stat(full).catch(() => null); if (st && Date.now() - st.mtimeMs > 6 * 3600e3 && !inUse.has(full)) await fsp.unlink(full).catch(() => { }); }
+    await tidy(inUse);
+    for (const f of await fsp.readdir(CACHE).catch(() => [])) { if (f === 'media' || f === 'yt-dlp') continue; const full = path.join(CACHE, f); const st = await fsp.stat(full).catch(() => null); if (st && Date.now() - st.mtimeMs > 6 * 3600e3 && !inUse.has(full)) await fsp.unlink(full).catch(() => { }); }
   }, 'cache cleanup');
 
   B.cmd('music', 'music — what plays where', () => [...players.values()].map(p => `${p.guild.name}: ${p.current ? `${p.paused ? '⏸' : '▶'} ${p.current.title} (${clock(p.position)}/${clock(p.current.duration)})` : 'idle'} · ${p.queue.length} in queue · #${p.channel?.name || '?'}`).join('\n') || 'nothing is playing anywhere');

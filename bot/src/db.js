@@ -87,6 +87,7 @@ export const DEFAULTS = {
   birthdays: { channel: null, role: null },
   brew: { announceChannel: null, reportsChannel: null, requestsChannel: null, pingRole: null },
   music: { djRole: null, volume: 100, stay: false, announce: true },
+  clips: { enabled: true, ignoreChannels: [] },
   joinGate: { enabled: false, minAgeDays: 0, noAvatar: false, action: 'kick' },
   autoThread: [], autoPublish: [], mediaOnly: [], autoReact: {},
   persistRoles: {},
