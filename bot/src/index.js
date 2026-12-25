@@ -7,7 +7,7 @@ import { log } from './log.js';
 import { db } from './db.js';
 import { B } from './bear.js';
 import * as dash from './dashboard-link.js';
-import { loadIcons } from './icons.js';
+import { loadIcons, allColours } from './icons.js';
 
 if (!config.token) {
   log.error('No bot token. Open the .env file next to package.json and paste your token after DISCORD_TOKEN= (see SETUP.md).');
@@ -50,7 +50,7 @@ client.once(Events.ClientReady, async c => {
     if (!types['1']) { await c.rest.patch('/applications/@me', { body: { integration_types_config: { 0: types['0'] || {}, 1: { oauth2_install_params: { scopes: ['applications.commands'], permissions: '0' } } } } }); log.ok('bear can now be added to your own Discord account'); }
     log.info(`use /np in any server: https://discord.com/oauth2/authorize?client_id=${app.id}&integration_type=1&scope=applications.commands`);
   } catch (e) { B.userInstall = false; log.warn('/np only works where bear is a member: turn on "User Install" in the Developer Portal → Installation, then restart bear.', e.message); }
-  await loadIcons(c);
+  await loadIcons(c); allColours().catch(() => { });
   await B.syncCommands().catch(e => log.error('could not send the commands to Discord:', e.message));
   // the avatar from assets/avatar.png, once (Discord limits how often it can change)
   try {

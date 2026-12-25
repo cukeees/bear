@@ -17,7 +17,7 @@ export async function boxOf(e, files = []) {
   const g = e.bearGlow ? await within(glow(e.bearGlow.url, { round: e.bearGlow.round !== false }), 1800) : null, small = e.author?.icon_url ? await face(e.author.icon_url) : '';
   let head = ''; if (e.author?.name) head = `${small}${small ? '' : '-# '}${e.author.url ? `[${e.author.name}](${e.author.url})` : e.author.name}`;
   const main = [e.title ? `### ${e.url ? `[${e.title}](${e.url})` : e.title}` : '', e.description ? marks(e.description) : ''].filter(Boolean).join('\n');
-  if (g) { if (head) parts.push(txt(head)); files = [...files, { attachment: g.buf, name: 'glow.jpg' }]; used.add('glow.jpg'); parts.push({ type: 12, items: [{ media: { url: 'attachment://glow.jpg' } }] }); if (main) parts.push(txt(main)); }
+  if (g) { files = [...files, { attachment: g.buf, name: 'glow.jpg' }]; used.add('glow.jpg'); parts.push({ type: 9, components: [txt([head, main].filter(Boolean).join('\n') || '🧸')], accessory: { type: 11, media: { url: 'attachment://glow.jpg' } } }); }
   else {
     const t = [head, main].filter(Boolean).join('\n'), th = use(e.thumbnail?.url || (e.bearGlow ? e.bearGlow.url : null));
     if (t && th) parts.push({ type: 9, components: [txt(t)], accessory: { type: 11, media: { url: th } } }); else if (t) parts.push(txt(t)); else if (th) parts.push({ type: 12, items: [{ media: { url: th } }] });

@@ -1,6 +1,6 @@
 // Music: a YouTube, SoundCloud or Spotify link, a song name, or an uploaded mp3 / m4a / wav / flac (or your Brew library): bear
 // plays it in your voice channel. ffmpeg turns it straight into Opus at the channel's full bitrate (no extra steps).
-import { SlashCommandBuilder as S, ContextMenuCommandBuilder as CM, ApplicationCommandType, PermissionFlagsBits as P, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, ContainerBuilder, SectionBuilder, TextDisplayBuilder, ThumbnailBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder, MessageFlags } from 'discord.js';
+import { SlashCommandBuilder as S, ContextMenuCommandBuilder as CM, ApplicationCommandType, PermissionFlagsBits as P, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, ContainerBuilder, SectionBuilder, TextDisplayBuilder, ThumbnailBuilder, MessageFlags } from 'discord.js';
 import { joinVoiceChannel, createAudioPlayer, createAudioResource, StreamType, AudioPlayerStatus, VoiceConnectionStatus, entersState, NoSubscriberBehavior } from '@discordjs/voice';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -139,9 +139,9 @@ export class Player {
     const by = t.by ? this.guild.members.cache.get(t.by)?.displayName || 'someone' : '';
     let cover = t.coverUrl || null; if (t.glow) { if (first || !this.coverAt) { files.push(new AttachmentBuilder(t.glow.buf, { name: 'glow.jpg' })); cover = 'attachment://glow.jpg'; } else cover = this.coverAt; } else if (!cover && t.cover) { if (first || !this.coverAt) { files.push(new AttachmentBuilder(t.cover, { name: 'cover' + path.extname(t.cover) })); cover = 'attachment://cover' + path.extname(t.cover); } else cover = this.coverAt; }
     const name = say_(`### ${esc(cut(t.title, 100))}\n${esc(cut([t.artist, t.album].filter(Boolean).join(' · '), 120)) || '-# '}${by ? `\n-# added by ${esc(by)}` : ''}`.replace('\n-# \n', '\n'));
-    if (cover && t.glow) box.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(cover))).addTextDisplayComponents(name); else if (cover) box.addSectionComponents(new SectionBuilder().addTextDisplayComponents(name).setThumbnailAccessory(new ThumbnailBuilder().setURL(cover))); else box.addTextDisplayComponents(name);
+    if (cover) box.addSectionComponents(new SectionBuilder().addTextDisplayComponents(name).setThumbnailAccessory(new ThumbnailBuilder().setURL(cover))); else box.addTextDisplayComponents(name);
     const extra = [this.paused ? 'paused' : '', this.volume !== 100 ? `volume ${this.volume}%` : '', next ? `next: ${esc(cut(next.title, 45))}${left > 1 ? ` (+${left - 1})` : ''}` : ''].filter(Boolean).join(' · ');
-    box.addTextDisplayComponents(say_(`${d ? `${bar(pos / d, 11, t.glow?.hue)}\n-# ${clock(pos)} / ${clock(d)}` : `-# ${clock(pos)}`}${extra ? ` · ${extra}` : ''}`));
+    box.addTextDisplayComponents(say_(`${d ? `${bar(pos / d, 9, t.glow?.hue)}  ${clock(pos)} / ${clock(d)}` : `-# ${clock(pos)}`}${extra ? `\n-# ${extra}` : ''}`));
     box.addActionRowComponents(this.controls());
     return { flags, components: [box], files, allowedMentions: { parse: [] } };
   }

@@ -30,6 +30,8 @@ function make(name, draw) { // once, also when two people ask at the same moment
   if (!making.has(name)) making.set(name, (async () => { try { const buf = await draw(); if (!buf) return false; ids.set(name, (await app.emojis.create({ attachment: buf, name: 'bear_' + name })).id); return true; } catch (e) { log.info('[icons]', e.message); return false; } finally { making.delete(name); } })());
   return making.get(name);
 }
+// every colour of the bar, slowly in the background: Discord lets bear send only a few pictures at once
+export async function allColours() { for (const hue of ['w', ...Array.from({ length: 12 }, (_, k) => k * 30)]) for (const p of PIECES) if (!ids.has(`${p}_${hue}`)) { await make(`${p}_${hue}`, () => barPiece(p, hue)); await new Promise(r => { setTimeout(r, 1500).unref?.(); }); } }
 // a profile picture as a small round emoji, or '' if that takes too long (it's there the next time)
 export async function face(url, ms = 1400) {
   if (!url || !app) return ''; const n = 'p_' + crypto.createHash('sha1').update(url.replace(/\?.*$/, '')).digest('hex').slice(0, 16);
