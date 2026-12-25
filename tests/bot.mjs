@@ -98,6 +98,19 @@ const { file } = await yes({ op: 'backup' }), g2 = makeGuild(client, 'second', 1
   p.queue = [{ title: 'x' }]; ok(JSON.stringify(p.view().components[0].toJSON()).includes('### x'), 'a song without artist, cover and length'); p.queue = []; ok(JSON.stringify(p.view().components[0].toJSON()).includes('last song'), 'at the end'); players.clear();
   const o = B.commands.get('play').data.toJSON().options; ok(o[0].name === 'song' && !o.some(x => x.name === 'link'), '/play song takes everything');
 }
+/* /np: the picture and the votes */
+{
+  const Br = await import('../bot/src/modules/brew.js'), N = await import('../bot/src/npcard.js'), real = globalThis.fetch, png = (await import('node:fs')).readFileSync(new URL('../bot/assets/icons/play.png', import.meta.url));
+  globalThis.fetch = async (u, o) => String(u).startsWith('https://img/') ? new Response(png) : real(u, o);
+  const base = { name: 'simo', avatar: 'https://img/a', cover: 'https://img/c', title: 'Ignorant <&> "x" 🎉', artist: 'Lucy', album: 'Unmusique', pos: 85, dur: 133 };
+  const pic = await N.npPicture(base); ok(pic?.length > 5000 && pic[0] === 0xff && pic[1] === 0xd8, 'draws a picture, with < & > in the title'); ok(await N.npPicture({ ...base, title: 'مرحبا' }) === null && await N.npPicture({ ...base, cover: null }) === null && await N.npPicture({ ...base, title: '🎉' }) === null, 'no picture without cover or letters');
+  ok(await N.npPicture({ ...base, artist: '', album: '', pos: null, dur: null, avatar: null }), 'only a title'); globalThis.fetch = real;
+  g.presences = { cache: new Map([[ada.id, { activities: [{ name: 'Brew', details: 'Song', state: 'by Someone', timestamps: {}, assets: {} }] }]]) };
+  const old = Br.draw.npPicture; let j; Br.draw.npPicture = async () => png; i = await slash(ada, 'np', null); j = i.out.at(-1); ok(j.files?.length === 1 && j.components[0].components.length === 2, '/np: picture and two buttons');
+  Br.draw.npPicture = async () => { throw new Error('x'); }; i = await slash(ada, 'np', null); ok(/Song/.test(text(i)) && i.out.at(-1).components.length === 1, 'drawing fails: the normal card'); Br.draw.npPicture = old;
+  const vote = async (m, v) => (await press(m, 'npv:' + v, { message: { id: 'm1' }, guild: null, member: null })).out.at(-1).components[0].toJSON().components.map(b => b.label || '0').join('/');
+  ok(await vote(ada, 'f') === '1/0' && await vote(dee, 'f') === '2/0' && await vote(dee, 't') === '1/1' && await vote(dee, 't') === '1/0', 'votes count once, can change and be taken back, also outside a server');
+}
 /* every setting has a place on the dashboard */
 const app = (await import('node:fs')).readFileSync(new URL('../dashboard/src/app.js', import.meta.url), 'utf8'), left = []; for (const [k, v] of Object.entries(DEFAULTS)) { if (['persistRoles', 'counters'].includes(k)) continue; for (const p of v && typeof v === 'object' && !Array.isArray(v) && !['warnActions', 'autoReact'].includes(k) ? Object.keys(v).map(x => k + '.' + x) : [k]) if (!app.includes(`'${p}'`) && !p.startsWith('logs.')) left.push(p); } ok(left.filter(p => !/count$|current|lastUser|best|welcome\.image/.test(p)).length === 0, 'settings missing on the dashboard: ' + left.join(' '));
 done();

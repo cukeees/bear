@@ -1,12 +1,14 @@
 // Brew ☕: what people are listening to (Discord status or a linked Brew account), the Brew library on this PC,
 // new Brew for Windows builds announced automatically, download links. Bug reports and requests are in reports.js.
-import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } from 'discord.js';
 import crypto from 'node:crypto';
 import { B } from '../bear.js';
 import { db, settings, update } from '../db.js';
 import { config, isOwner } from '../config.js';
 import { embed, ok, fail, say, clock, cut, esc, num, ts, COLOR, sleep } from '../util.js';
 import { log } from '../log.js';
+import { npPicture } from '../npcard.js';
+import { bar } from '../icons.js';
 import { scanLibrary, searchLibrary, libCount, libState } from '../library.js';
 import { brewKey, newCode, connectUrl, waitForConnect } from '../brew-link.js';
 
@@ -39,10 +41,22 @@ async function linkedNow(userId) {
     return { title: n.title, artist: n.artist, album: n.album, cover: n.cover, pos: pos == null ? null : Math.min(pos, n.duration || pos), dur: n.duration, paused: n.paused, via: `Brew · @${j.name}` };
   } catch (e) { if (/401|403/.test(e.message)) db.run('DELETE FROM brew_links WHERE user = ?', userId); return null; }
 }
-function nowCard(user, n) {
-  const d = n.dur || 0, f = d && n.pos != null ? Math.min(16, Math.round(n.pos / d * 16)) : 0;
-  return embed(`**${esc(cut(n.title, 150))}**${n.artist ? `\n${esc(n.artist)}` : ''}${n.album && n.album !== n.title ? ` · *${esc(cut(n.album, 80))}*` : ''}${d ? `\n\n\`${clock(n.pos)}\` ${'▬'.repeat(f)}☕${'▬'.repeat(16 - f)} \`${clock(d)}\`` : ''}${n.paused ? '\n⏸️ paused' : ''}`,
-    { author: { name: `${user.username} is listening on Brew`, iconURL: user.displayAvatarURL() }, thumb: n.cover, color: COLOR.brown, footer: n.via });
+/* the /np message: a picture made from the cover, and two buttons to vote. Real reactions need bear to be in the server; buttons
+   under its own message work everywhere, also where people only brought bear along on their own account. */
+export function voteRow(message) {
+  const n = { f: 0, t: 0 }; if (message) for (const r of db.all('SELECT v, COUNT(*) AS n FROM npvotes WHERE message = ? GROUP BY v', message)) n[r.v] = r.n;
+  const b = (k, e) => { const x = new ButtonBuilder().setCustomId('npv:' + k).setEmoji({ name: e }).setStyle(ButtonStyle.Secondary); return n[k] ? x.setLabel(String(n[k])) : x; };
+  return new ActionRowBuilder().addComponents(b('f', '🔥'), b('t', '🗑️'));
+}
+export const draw = { npPicture }; // the tests can break this one
+async function nowMessage(user, n) {
+  const name = user.globalName || user.username, alt = cut(`${name} is listening to ${n.title}${n.artist ? ' by ' + n.artist : ''} on Brew`, 1000);
+  try {
+    const pic = await draw.npPicture({ ...n, name, avatar: user.displayAvatarURL({ extension: 'png', forceStatic: true, size: 128 }) });
+    if (pic) return { files: [new AttachmentBuilder(pic, { name: 'brew.jpg', description: alt })], components: [voteRow()] };
+  } catch (e) { log.warn('[np] picture:', e.message); }
+  const d = n.dur || 0; // no cover, or letters the fonts don't have
+  return { embeds: [embed(`### ${esc(cut(n.title, 150))}\n${esc([n.artist, n.album !== n.title ? n.album : ''].filter(Boolean).join(' · '))}${d && n.pos != null ? `\n\n${bar(n.pos / d)}\n-# ${clock(n.pos)} / ${clock(d)}` : ''}${n.paused ? ' · paused' : ''}`, { author: { name: `${name} is listening on Brew`, iconURL: user.displayAvatarURL() }, thumb: n.cover })], components: [voteRow()] };
 }
 // links this Discord account to a Brew account: a page on cukees.com asks, and bear gets a login that only shows what's playing
 async function linkFlow(i, lead = '') {
@@ -79,6 +93,13 @@ async function checkBuilds(force = false) {
 
 export function register() {
   // works in every server, in DMs and group chats once you add bear to your own Discord account
+  B.button('npv', async (i, v) => {
+    if (!['f', 't'].includes(v)) return; const m = i.message.id, was = db.get('SELECT v FROM npvotes WHERE message = ? AND user = ?', m, i.user.id)?.v;
+    if (was === v) db.run('DELETE FROM npvotes WHERE message = ? AND user = ?', m, i.user.id); // the same again takes it back
+    else db.run('INSERT INTO npvotes (message, user, v, at) VALUES (?, ?, ?, ?) ON CONFLICT (message, user) DO UPDATE SET v = excluded.v', m, i.user.id, v, Date.now());
+    await i.update({ components: [voteRow(m)] });
+  });
+  B.every(24 * 3600e3, () => { db.run('DELETE FROM npvotes WHERE at < ?', Date.now() - 90 * 864e5); }, 'np votes');
   B.slash(new S().setName('np').setDescription('Show what you\'re listening to on Brew').addBooleanOption(o => o.setName('private').setDescription('Only you see it')), async i => {
     const hush = !!i.options.getBoolean('private'), linked = db.get('SELECT 1 AS y FROM brew_links WHERE user = ?', i.user.id);
     const quick = activityAnywhere(i.user.id);
@@ -86,7 +107,7 @@ export function register() {
     await i.deferReply(hush ? { flags: 64 } : {});
     const n = quick || await linkedNow(i.user.id);
     if (!n || n.idle) return say(i, n ? 'You aren\'t playing anything on Brew right now.' : 'Brew signed bear out. Type `/np` again to link your account.', { color: COLOR.info });
-    return say(i, nowCard(i.user, n));
+    return say(i, await nowMessage(i.user, n));
   }, { anywhere: true });
   B.slash(new S().setName('brew').setDescription('Brew ☕ cukees\' music player')
     .addSubcommand(s => s.setName('nowplaying').setDescription('What someone is listening to on Brew').addUserOption(o => o.setName('user').setDescription('Who (default: you)')))
@@ -111,7 +132,7 @@ export function register() {
       const n = brewActivity(m) || await linkedNow(u.id);
       if (!n) return say(i, `${u.id === i.user.id ? 'You aren\'t' : `**${u.username}** isn't`} playing anything on Brew right now${db.get('SELECT 1 FROM brew_links WHERE user = ?', u.id) ? '' : `.\n-# turn on Discord status in Brew, or \`/brew link\` your account`}.`, { color: COLOR.info });
       if (n.idle) return say(i, `**${u.username}** isn't playing anything on Brew right now.`, { color: COLOR.info });
-      return say(i, nowCard(u, n));
+      return say(i, await nowMessage(u, n));
     }
     if (sub === 'listening') {
       await i.deferReply();
