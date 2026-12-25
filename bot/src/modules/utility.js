@@ -92,7 +92,7 @@ export function register() {
         { name: 'boosts', value: `${g.premiumSubscriptionCount || 0} (level ${g.premiumTier})`, inline: true }, { name: 'verification', value: String(['none', 'low', 'medium', 'high', 'highest'][g.verificationLevel]), inline: true },
         { name: 'id', value: `\`${g.id}\``, inline: true }, g.vanityURLCode && { name: 'vanity', value: `discord.gg/${g.vanityURLCode}`, inline: true }],
     });
-    say(i, g.iconURL() && !g.bannerURL() ? glowing(card, g.iconURL({ extension: 'png', forceStatic: true, size: 512 })) : card);
+    say(i, g.iconURL() && !g.bannerURL() ? glowing(card, g.iconURL({ extension: 'png', forceStatic: true, size: 1024 })) : card);
   });
   infoSlash(new S().setName('members').setDescription('How many members'), async i => {
     await i.guild.members.fetch().catch(() => { }); const all = i.guild.members.cache, bots = all.filter(m => m.user.bot).size;

@@ -102,7 +102,7 @@ export function register() {
     const f = [], add = (name, value) => f.push({ name, value: String(value), inline: true }), baked = db.get('SELECT COUNT(*) AS n FROM bakes WHERE guild = ? AND user = ? AND kind >= 0', g, u.id).n, kv = k => db.kvGet(`act:${k}:${u.id}`, 0) || 0;
     add('messages', num(l?.msgs)); add('in voice', dur((l?.voice || 0) * 60e3) || '0 min'); if (rank) add('place', `#${rank}`); if (s.economy.enabled) { add('money', `${num((e?.wallet || 0) + (e?.bank || 0))} ${s.economy.currency}`); add('collection', `${baked} of ${COOKIES.length} 🍪`); }
     if (e?.streak > 1) add('daily streak', `🔥 ${e.streak}`); if (w?.streak > 1) add('word streak', `📖 ${w.streak}`); if (kv('hug') + kv('pat')) add('love', `🫂 ${kv('hug')} · 🤲 ${kv('pat')}`); if (b) add('birthday', `🎂 ${b.day}.${b.month}.`); if (m?.joinedTimestamp) add('here since', ts(m.joinedTimestamp, 'D'));
-    return say(i, glowing(embed(`### Level ${lv.level}\n${bar(lv.into, lv.next)}\n-# ${num(lv.into)} / ${num(lv.next)} XP`, { author: { name: m?.displayName || u.username, iconURL: u.displayAvatarURL({ size: 128 }) }, fields: f }), (m || u).displayAvatarURL({ extension: 'png', forceStatic: true, size: 512 })));
+    return say(i, glowing(embed(`### Level ${lv.level}\n${bar(lv.into, lv.next)}\n-# ${num(lv.into)} / ${num(lv.next)} XP`, { author: { name: m?.displayName || u.username, iconURL: u.displayAvatarURL({ size: 128 }) }, fields: f }), (m || u).displayAvatarURL({ extension: 'png', forceStatic: true, size: 1024 })));
   });
 
   /* what happened here */

@@ -137,7 +137,7 @@ export class Player {
     if (!t) return { flags, components: [box.addTextDisplayComponents(say_('that was the last song 🧸\n-# `/play` for more'))], files: [], attachments: [] };
     const pos = Math.min(this.position, t.duration || 1e9), d = t.duration || 0, files = [], next = this.queue[this.index + 1], left = this.queue.length - this.index - 1;
     const by = t.by ? this.guild.members.cache.get(t.by)?.displayName || 'someone' : '';
-    let cover = t.coverUrl || null; if (t.glow) { if (first || !this.coverAt) { files.push(new AttachmentBuilder(t.glow.buf, { name: 'glow.jpg' })); cover = 'attachment://glow.jpg'; } else cover = this.coverAt; } else if (!cover && t.cover) { if (first || !this.coverAt) { files.push(new AttachmentBuilder(t.cover, { name: 'cover' + path.extname(t.cover) })); cover = 'attachment://cover' + path.extname(t.cover); } else cover = this.coverAt; }
+    let cover = t.coverUrl || null; if (!cover && t.cover) { if (first || !this.coverAt) { files.push(new AttachmentBuilder(t.cover, { name: 'cover' + path.extname(t.cover) })); cover = 'attachment://cover' + path.extname(t.cover); } else cover = this.coverAt; }
     const name = say_(`### ${esc(cut(t.title, 100))}\n${esc(cut([t.artist, t.album].filter(Boolean).join(' · '), 120)) || '-# '}${by ? `\n-# added by ${esc(by)}` : ''}`.replace('\n-# \n', '\n'));
     if (cover) box.addSectionComponents(new SectionBuilder().addTextDisplayComponents(name).setThumbnailAccessory(new ThumbnailBuilder().setURL(cover))); else box.addTextDisplayComponents(name);
     const extra = [this.paused ? 'paused' : '', this.volume !== 100 ? `volume ${this.volume}%` : '', next ? `next: ${esc(cut(next.title, 45))}${left > 1 ? ` (+${left - 1})` : ''}` : ''].filter(Boolean).join(' · ');
@@ -147,7 +147,7 @@ export class Player {
   }
   remember(m) { // the address of the cover once it is on Discord, so it isn't sent again with every update
     const find = o => { if (!o || typeof o !== 'object') return null; if (typeof o.media?.url === 'string' && o.media.url.startsWith('https://')) return o.media.url; for (const v of Object.values(o)) { const r = find(v); if (r) return r; } return null; };
-    const t = this.current; this.coverAt = find((m?.components || []).map(c => c.toJSON ? c.toJSON() : c)) || (t?.glow ? 'attachment://glow.jpg' : t?.cover ? 'attachment://cover' + path.extname(t.cover) : null);
+    const t = this.current; this.coverAt = find((m?.components || []).map(c => c.toJSON ? c.toJSON() : c)) || (t?.cover ? 'attachment://cover' + path.extname(t.cover) : null);
   }
   async announce() {
     if (!this.text || !settings(this.guild).music.announce) return;
