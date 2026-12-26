@@ -202,8 +202,8 @@ q=bear('joy','cat',body=False,dy=-3); w=G(); w.art(3,30,['w'*34,'w'*34]+['l'+'w'
 for x,y,r in((8,28,4),(14,27,3.4),(20,28,4),(26,27,3.4),(32,28,4)): w.ell(x,y,r,r,'mk'); w.ell(x+1,y+1,r-1.6,r-1.6,'w')
 S['bear_bath']=add(q,w,it(['.yy..','yykO.','.yyy.','yyyyy','.yyy.'],27,20),it(['uu','uw'],3,12),it(['u'],35,6))
 q=bear('bead','cat',body=False,dy=2); w=G(); w.art(4,27,['n'*32]+['n'*32]*10+['N'*32]); w.out(); w.over(it(['n'*9,'NNNNNNNNN'],0,25)); w.over(it(['n'*9,'NNNNNNNNN'],31,25)); w.over(it(HE,17,31)); S['bear_box']=add(q,w,hand(8,24),hand(26,24))
-KS='smile heart_eyes cool smug nope facepalm angry please scared sick shrug thumbsup hug coffee nerd crown devil clown ghost stare loaf hmph burrito bath box'.split(); KA='vibe lol wave dance spin sob rage love munch type game sleep peek party bongo gloomy gasp faint money_rain deal_with_it bonk zoomies jump idea bye'.split()
-S={'bear_'+k:S['bear_'+k] for k in KS}; A={'bear_'+k:A['bear_'+k] for k in KA}
+import moves,stills
+S=dict(stills.S); A=dict(moves.A)
 import cookies; S.update(cookies.S); A.update(cookies.A)
 assert len(S)==len(A)==50 and not set(S)&set(A)
 if __name__=='__main__':

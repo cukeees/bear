@@ -3,7 +3,7 @@ S={}; A={}
 def s(n,q,*o): S['cookie_'+n]=add(q,*o)
 def a(n,f,c,ms=90): A['cookie_'+n]=([f(k) for k in range(c)],ms if isinstance(ms,list) else [ms]*c)
 s('smile',ck()); s('grin',ck('joy','big',arms=((-3,-6),(3,-6)))); s('heart_eyes',ck('heart','drool',arms=((3,5),(-3,5))),it(HE,17,30)); s('cool',ck(None,'smirk',b=None),sh(it(SHADE,9,17),0,-4))
-s('smug',ck('halfl','smirk','flat',arms=((5,3),(-5,3)))); s('mad',ck('mad','frown','mad',arms=((5,4),(-5,4)),ch=False),it(VEIN,33,1)); s('cry',ck('closedsad','wob','sad',arms=((-1,6),(1,6))),it(TEAR,7,17),it(TEAR,28,19))
+s('smug',ck('halfl','smirk','flat',arms=((5,3),(-5,3)))); s('mad',ck('mad','frown','mad',arms=((5,4),(-5,4)),ch=False),it(VEIN,32,1)); s('cry',ck('closedsad','wob','sad',arms=((-1,6),(1,6))),it(TEAR,7,17),it(TEAR,28,19))
 # in two halves
 q=ck('x','tongue',legs=None,arms=None,cy=20,ch=False); z=G()
 for y in range(N):

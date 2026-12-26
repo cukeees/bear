@@ -111,4 +111,4 @@ To update: stop bear, upload the files from `bear-update.zip` over the old ones 
 
 - `/levels connect` finds roles like "lvl 10", uses them as level rewards and gives people the level of the role they already have.
 - `/server check` (owner only) makes a file with all roles, channels and permissions, without messages. A plan made from it goes back in with `/server apply`, which shows every change first. `/server undo` takes the last plan back.
-- `/server emotes` adds bear's own 100 emotes (50 still, 50 moving). `remove_old: True` removes the emotes that are there now first. The preview shows everything before it happens, `/server undo` takes it back.
+- `/server emotes` adds bear's own 100 emotes (50 still, 50 moving). `remove_old: True` removes the emotes that are there now first. Older drawings of the same emotes are swapped for the new ones. The preview shows everything before it happens, `/server undo` takes it back.

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 // Tidying up a whole server with a plan. /server check makes a file: roles, channels, who may do what, bear's settings (no
 // messages). Someone who knows what they're doing (or an AI) writes a plan from it. /server apply shows what the plan would do,
 // and does it only after a click by the owner. /server undo puts everything back. A plan can remove roles and emojis (kept for undo, with everyone who had the role), but never channels, messages or people.
@@ -103,7 +104,7 @@ export async function applyPlan(guild, actor, ops, tell = async () => { }) {
       else if (o.do === 'setting') { const s = structuredClone(settings(guild)); setSafe(guild, actor, s, o.path, deep(o.value, refs)); saveSettings(guild, s); }
       else if (o.do === 'delete-role') { const r = guild.roles.cache.get(o.id), was = { do: 'gone-role', id: r.id, name: r.name, colors: tint(r), hoist: !!r.hoist, mentionable: !!r.mentionable, position: r.position, permissions: String(r.permissions.bitfield), members: [...r.members.keys()], channels: [...guild.channels.cache.values()].map(c => [c.id, rawOvers(c).find(x => x.id === r.id)]).filter(x => x[1]) }; await r.delete(why); back.push(was); }
       else if (o.do === 'delete-emoji') { const e = guild.emojis.cache.get(o.id), q = await fetch(`https://cdn.discordapp.com/emojis/${e.id}.${e.animated ? 'gif' : 'png'}`, { signal: AbortSignal.timeout(15e3) }); if (!q.ok) bad('couldn\'t save the picture first, so it stays'); const was = { do: 'gone-emoji', name: e.name, data: Buffer.from(await q.arrayBuffer()).toString('base64') }; await e.delete(why); back.push(was); }
-      else if (o.do === 'new-emoji') { const e = await guild.emojis.create({ attachment: picture(o.data), name: o.name, reason: why }); back.push({ do: 'made-emoji', id: e.id }); }
+      else if (o.do === 'new-emoji') { const e = await guild.emojis.create({ attachment: picture(o.data), name: o.name, reason: why }); back.push({ do: 'made-emoji', id: e.id }); const m = db.kvGet('emotes:' + guild.id, {}); m[e.id] = mark(o.data); db.kvSet('emotes:' + guild.id, m); }
       else if (o.do === 'give-role') { const r = id(o.role), from = o.to === 'everyone' ? null : o.to.map(id), who = [...guild.members.cache.values()].filter(m => !m.user.bot && !m.roles.cache.has(r) && (!from || from.some(x => m.roles.cache.has(x)))), got = []; back.push({ do: 'gave-role', role: r, got }); for (const m of who) { await m.roles.add(r, why); got.push(m.id); if (got.length % 20 === 0) await tell(k + 1).catch(() => { }); } }
       else if (o.do === 'onboarding') { const b = await guild.fetchOnboarding(), was = { do: 'onboarding', enabled: b.enabled, channels: [...b.defaultChannels.keys()], prompts: [...b.prompts.values()].map(p => ({ title: p.title, single: p.singleSelect, required: p.required, options: [...p.options.values()].map(x => ({ title: x.title, description: x.description, emoji: x.emoji?.id || x.emoji?.name || null, roles: [...x.roles.keys()], channels: [...x.channels.keys()] })) })) }; await onboard(guild, o, id); back.push(was); }
       else if (o.do === 'levels-from-roles') { const l = await liftLevels(guild); back.push({ do: 'levels', was: l.was }); }
@@ -133,12 +134,14 @@ export async function undo(guild) {
   db.kvSet('undo:' + guild.id, all); return { done, failed, at: last.at };
 }
 
+const mark = d => crypto.createHash('sha1').update(d).digest('hex').slice(0, 12); // which drawing an emote is, so a newer one can take its place
 const PACK = new URL('../../assets/emotes/', import.meta.url), ROOM = [50, 100, 150, 250];
 /** the steps for bear's own emotes: only new ones, only as many as the server has room for */
 export function emoteOps(guild, replace) {
-  const here = [...guild.emojis.cache.values()], files = fs.readdirSync(PACK).filter(f => /^\w+\.(png|gif)$/.test(f)).sort(), mine = new Set(files.map(f => f.slice(0, -4)));
-  const old = replace ? here.filter(e => !e.managed && !mine.has(e.name)) : [], stay = here.filter(e => !e.managed && !old.includes(e)), max = ROOM[guild.premiumTier] || 50, free = { png: max - stay.filter(e => !e.animated).length, gif: max - stay.filter(e => e.animated).length }, ops = old.map(e => ({ do: 'delete-emoji', id: e.id })); let full = 0;
-  for (const f of files) { const name = f.slice(0, -4), kind = f.slice(-3); if (stay.some(e => e.name === name)) continue; if (free[kind]-- <= 0) { full++; continue; } ops.push({ do: 'new-emoji', name, data: fs.readFileSync(new URL(f, PACK)).toString('base64') }); }
+  const here = [...guild.emojis.cache.values()], files = fs.readdirSync(PACK).filter(f => /^\w+\.(png|gif)$/.test(f)).sort(), known = db.kvGet('emotes:' + guild.id, {});
+  const pack = new Map(files.map(f => [f.slice(0, -4), { kind: f.slice(-3), data: fs.readFileSync(new URL(f, PACK)).toString('base64') }])), same = e => pack.has(e.name) && known[e.id] === mark(pack.get(e.name).data);
+  const old = here.filter(e => !e.managed && !same(e) && (replace || pack.has(e.name))), stay = here.filter(e => !e.managed && !old.includes(e)), max = ROOM[guild.premiumTier] || 50, free = { png: max - stay.filter(e => !e.animated).length, gif: max - stay.filter(e => e.animated).length }, ops = old.map(e => ({ do: 'delete-emoji', id: e.id })); let full = 0;
+  for (const [name, x] of pack) { if (stay.some(e => e.name === name)) continue; if (free[x.kind]-- <= 0) { full++; continue; } ops.push({ do: 'new-emoji', name, data: x.data }); }
   return { ops, full };
 }
 const waiting = new Map(), running = new Set();

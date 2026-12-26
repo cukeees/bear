@@ -63,7 +63,7 @@ def add(q,*o):
     return q
 # ---- things ----
 HE=['.hh.hh.','htthhhh','hthhhhr','.hhhhr.','..hhr..','...r...']; HS=['h.h','hhh','.h.']; NOTE=['..pp','..pP','..p.','.pp.','ppp.','.p..']; NOTE2=['.pppp','.p..p','.p..p','pp.pp','pp.pp']
-Z1=['wwww','..w.','.w..','wwww']; Z2=['www','.w.','www']; TEAR=['..u..','.uwu.','uwuuU','.uUU.']; SW=['.u.','uwu','uuU','.U.']; SP=['..y..','..H..','yHHHy','..H..','..y..']; SP2=['.y.','yHy','.y.']; VEIN=['h.h','.h.','h.h']; Q=['.ppp.','pp.pp','...pp','..pp.','..p..','.....','..p..']; EX=['hh','hh','hh','hh','..','hh']
+Z1=['wwww','..w.','.w..','wwww']; Z2=['www','.w.','www']; TEAR=['..u..','.uwu.','uwuuU','.uUU.']; SW=['.u.','uwu','uuU','.U.']; SP=['..y..','..H..','yHHHy','..H..','..y..']; SP2=['.y.','yHy','.y.']; VEIN=['.h..h.','hh..hh','......','hh..hh','.h..h.']; Q=['.ppp.','pp.pp','...pp','..pp.','..p..','.....','..p..']; EX=['hh','hh','hh','hh','..','hh']
 CK=['..nnn...','.nnnnn..','nnfnn...','nnnnnfn.','nfnnnnnN','nnnfnnNN','.NnnnfN.','..NNNN..']; CK0=['..nnnn..','.nnnfnn.','nnfnnnnN','nnnnnfnN','nfnnnnnN','nnnfnnNN','.NnnnfN.','..NNNN..']; CK2=['........','.nn.....','nnfn....','nnnn....','nfnnn.nN','nnnfnnNN','.NnnnfN.','..NNNN..']
 MUG=['sssssssss..','sspppppssss','spppppppS.s','sspppppsS.s','sssppppsSss','ssssppsSS..','.SSSSSSS...']; MUG[1]='ssppsppssss'
 PAD=['.vvv......vvv.','vvvvvvvvvvvvvv','vvwvvvvvvvpvvv','vwwwvvvvvyvuvV','vvwvvvvvvvgvVV','vvvvVVVVVVvvVV','vVV........VVV']
