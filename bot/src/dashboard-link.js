@@ -11,6 +11,7 @@ import { log } from './log.js';
 import { settings, saveSettings } from './db.js';
 import { web, setSafe } from './web.js';
 
+const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const FILE = path.join(config.dataDir, 'dashboard.json');
 let state = (() => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return {}; } })();
 const saveState = () => fs.writeFileSync(FILE, JSON.stringify(state, null, 2));
@@ -48,7 +49,7 @@ export function status() {
     user: c.user ? { id: c.user.id, name: c.user.username, avatar: c.user.displayAvatarURL({ size: 256 }) } : null,
     ping: c.ws.ping, uptime: Date.now() - started, memory: Math.round(process.memoryUsage().rss / 1048576), node: process.versions.node, host: `${os.hostname()} · ${os.platform()}`,
     guilds: c.guilds.cache.map(g => ({ id: g.id, name: g.name, icon: g.iconURL({ size: 64 }), members: g.memberCount })),
-    version: '1.1.0', commands: B.commands.size, music: B.musicStatus ? B.musicStatus() : [], presence: c.user?.presence?.activities?.[0]?.name || '',
+    version: VERSION, commands: B.commands.size, music: B.musicStatus ? B.musicStatus() : [], presence: c.user?.presence?.activities?.[0]?.name || '',
   };
 }
 
