@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 // Tidying up a whole server with a plan. /server check makes a file: roles, channels, who may do what, bear's settings (no
 // messages). Someone who knows what they're doing (or an AI) writes a plan from it. /server apply shows what the plan would do,
 // and does it only after a click by the owner. /server undo puts everything back. A plan can remove roles and emojis (kept for undo, with everyone who had the role), but never channels, messages or people.
@@ -89,6 +90,7 @@ const setRules = (c, l) => c.permissionOverwrites.set(l.map(x => ({ id: x.id, ty
 export async function applyPlan(guild, actor, ops, tell = async () => { }) {
   const refs = {}, back = [], failed = [], id = v => refs[v] || v, why = 'server plan'; let done = 0;
   back.push({ do: 'settings', data: structuredClone(settings(guild)) });
+  const all = [...db.kvGet('undo:' + guild.id, []), { at: Date.now(), by: actor.id, back }].slice(-3), keep = () => db.kvSet('undo:' + guild.id, all); keep(); // also there when bear stops halfway
   for (const [k, o] of ops.entries()) {
     try {
       if (o.do === 'rules') { const c = guild.channels.cache.get(id(o.channel)), was = rawOvers(c); await setRules(c, o.set.map(x => ({ ...x, id: id(x.id) }))); back.push({ do: 'rules', channel: c.id, set: was }); }
@@ -107,9 +109,9 @@ export async function applyPlan(guild, actor, ops, tell = async () => { }) {
       else if (o.do === 'levels-from-roles') { const l = await liftLevels(guild); back.push({ do: 'levels', was: l.was }); }
       done++;
     } catch (e) { failed.push(`step ${k + 1} (${o.do}): ${e.message}`); log.warn(`[server] step ${k + 1}:`, e.message); }
-    if (k % 8 === 7) await tell(k + 1).catch(() => { });
+    if (k % 4 === 3) { keep(); await tell(k + 1).catch(() => { }); }
   }
-  const all = db.kvGet('undo:' + guild.id, []); all.push({ at: Date.now(), by: actor.id, back }); db.kvSet('undo:' + guild.id, all.slice(-3)); return { done, failed };
+  keep(); return { done, failed };
 }
 const deep2 = (v, m) => typeof v === 'string' ? m[v] || v : Array.isArray(v) ? v.map(x => deep2(x, m)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [m[k] || k, deep2(x, m)])) : v;
 export async function undo(guild) {
@@ -131,12 +133,21 @@ export async function undo(guild) {
   db.kvSet('undo:' + guild.id, all); return { done, failed, at: last.at };
 }
 
+const PACK = new URL('../../assets/emotes/', import.meta.url), ROOM = [50, 100, 150, 250];
+/** the steps for bear's own emotes: only new ones, only as many as the server has room for */
+export function emoteOps(guild, replace) {
+  const here = [...guild.emojis.cache.values()], files = fs.readdirSync(PACK).filter(f => /^\w+\.(png|gif)$/.test(f)).sort(), mine = new Set(files.map(f => f.slice(0, -4)));
+  const old = replace ? here.filter(e => !e.managed && !mine.has(e.name)) : [], stay = here.filter(e => !e.managed && !old.includes(e)), max = ROOM[guild.premiumTier] || 50, free = { png: max - stay.filter(e => !e.animated).length, gif: max - stay.filter(e => e.animated).length }, ops = old.map(e => ({ do: 'delete-emoji', id: e.id })); let full = 0;
+  for (const f of files) { const name = f.slice(0, -4), kind = f.slice(-3); if (stay.some(e => e.name === name)) continue; if (free[kind]-- <= 0) { full++; continue; } ops.push({ do: 'new-emoji', name, data: fs.readFileSync(new URL(f, PACK)).toString('base64') }); }
+  return { ops, full };
+}
 const waiting = new Map(), running = new Set();
 const end = (r, t) => embed(`${r.failed.length ? '⚠️' : '✅'} ${t}${r.failed.length ? `\n\n**didn't work (${r.failed.length}):**\n${cut(r.failed.join('\n'), 1500)}` : ''}`, { color: r.failed.length ? COLOR.pink : COLOR.ok });
 export function register() {
   B.slash(new S().setName('server').setDescription('Tidy up the whole server with a plan (owner only)').setDefaultMemberPermissions(P.Administrator)
     .addSubcommand(s => s.setName('check').setDescription('Look at all roles, channels and permissions, and make a file of it'))
     .addSubcommand(s => s.setName('apply').setDescription('Show what a plan would change, then do it').addAttachmentOption(o => o.setName('file').setDescription('The plan (.json)').setRequired(true)))
+    .addSubcommand(s => s.setName('emotes').setDescription('Add bear\'s own 100 emotes to this server').addBooleanOption(o => o.setName('remove_old').setDescription('Remove all the emotes that are here now first')))
     .addSubcommand(s => s.setName('undo').setDescription('Put everything back the way it was before the last plan')), async i => {
     if (!boss(i)) return fail(i, 'Only the owner of the server can do that.'); const sub = i.options.getSubcommand(); await i.deferReply({ flags: 64 });
     if (sub === 'check') {
@@ -145,12 +156,14 @@ export function register() {
     }
     if (running.has(i.guild.id)) return fail(i, 'A plan is running right now.');
     if (sub === 'undo') { running.add(i.guild.id); try { const r = await undo(i.guild); return r ? say(i, end(r, 'Everything is back the way it was before the last plan.')) : fail(i, 'There is nothing to undo.'); } finally { running.delete(i.guild.id); } }
-    const f = i.options.getAttachment('file'); if (f.size > 9e6) return fail(i, 'That file is too big for a plan.');
+    const f = sub === 'apply' ? i.options.getAttachment('file') : null; if (f?.size > 9e6) return fail(i, 'That file is too big for a plan.'); let note = '';
     try {
-      await i.guild.members.fetch().catch(() => { }); const plan = JSON.parse(await (await fetch(f.url, { signal: AbortSignal.timeout(15e3) })).text()), r = readPlan(i.guild, i.member, plan), id = Math.random().toString(36).slice(2, 10);
+      let plan; if (sub === 'emotes') { await i.guild.emojis.fetch().catch(() => { }); const e = emoteOps(i.guild, !!i.options.getBoolean('remove_old')); if (!e.ops.length) return fail(i, e.full ? 'There is no room for more emotes here. `remove_old: True` makes room.' : 'All of bear\'s emotes are already here.'); plan = { bear_plan: 1, server: i.guild.id, ops: e.ops }; note = `${e.full ? `⚠️ **${e.full} emotes don't fit.** \`remove_old: True\` makes room.\n` : ''}Discord only takes a few emotes at a time, so this can take up to an hour or more. Leave bear running.\n`; }
+      else { await i.guild.members.fetch().catch(() => { }); plan = JSON.parse(await (await fetch(f.url, { signal: AbortSignal.timeout(15e3) })).text()); }
+      const r = readPlan(i.guild, i.member, plan), id = Math.random().toString(36).slice(2, 10);
       waiting.set(id, { ops: plan.ops, user: i.user.id, guild: i.guild.id, at: Date.now() }); for (const [k, v] of waiting) if (Date.now() - v.at > 14 * 60e3) waiting.delete(k);
       let list = '', shown = 0; for (const l0 of r.lines) { const l = cut(l0, 1500); if (list.length + l.length > 2300) break; list += l + '\n'; shown++; }
-      return say(i, { embeds: [embed(`${r.warn.length ? `⚠️ **stronger rights**\n${cut(r.warn.map(x => '• ' + x).join('\n'), 700)}\n\n` : ''}${list}${shown < r.lines.length ? `…and ${r.lines.length - shown} more (all of them are in the file next to this)\n` : ''}\n-# Nothing has changed yet. \`/server undo\` takes it back afterwards.`, { title: `the plan · ${r.lines.length} changes` })],
+      return say(i, { embeds: [embed(`${r.warn.length ? `⚠️ **stronger rights**\n${cut(r.warn.map(x => '• ' + x).join('\n'), 700)}\n\n` : ''}${list}${shown < r.lines.length ? `…and ${r.lines.length - shown} more (all of them are in the file next to this)\n` : ''}\n${note}-# Nothing has changed yet. \`/server undo\` takes it back afterwards.`, { title: `the plan · ${r.lines.length} changes` })],
         ...(shown < r.lines.length ? { files: [new AttachmentBuilder(Buffer.from([...r.warn.map(x => '! ' + x), ...r.lines].join('\n')), { name: 'all-changes.txt' })] } : {}),
         components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`srv:go:${id}`).setLabel('do it').setStyle(r.removes ? ButtonStyle.Danger : ButtonStyle.Success), new ButtonBuilder().setCustomId(`srv:no:${id}`).setLabel('cancel').setStyle(ButtonStyle.Secondary))] });
     } catch (e) { return fail(i, e instanceof SyntaxError ? 'That file isn\'t a plan.' : e.message); }
@@ -158,11 +171,11 @@ export function register() {
   B.button('srv', async (i, what, id) => {
     const w = waiting.get(id); if (!boss(i) || (w && w.user !== i.user.id)) return fail(i, 'Only the owner of the server can do that.'); waiting.delete(id);
     if (what === 'no') return i.update({ embeds: [embed('Cancelled. Nothing was changed.')], components: [], files: [], attachments: [] });
-    if (!w || w.guild !== i.guild.id || Date.now() - w.at > 14 * 60e3) return i.update({ embeds: [embed('That took too long. Use `/server apply` again.')], components: [], attachments: [] });
+    if (!w || w.guild !== i.guild.id || Date.now() - w.at > 14 * 60e3) return i.update({ embeds: [embed('That took too long. Use the command again.')], components: [], attachments: [] });
     if (running.has(i.guild.id)) return fail(i, 'A plan is running right now.'); running.add(i.guild.id);
     try {
       await i.update({ embeds: [embed(`working on it… 0 of ${w.ops.length}`)], components: [], files: [], attachments: [] }); readPlan(i.guild, i.member, { bear_plan: 1, server: i.guild.id, ops: w.ops }); // things may have changed in the meantime
-      const r = await applyPlan(i.guild, i.member, w.ops, k => i.editReply({ embeds: [embed(`working on it… ${k} of ${w.ops.length}`)] })); await i.editReply({ embeds: [end(r, `Done: **${r.done}** of ${w.ops.length} steps. \`/server undo\` takes it back.`)], components: [] });
+      const r = await applyPlan(i.guild, i.member, w.ops, k => i.editReply({ embeds: [embed(`working on it… ${k} of ${w.ops.length}`)] })); const fin = { embeds: [end(r, `Done: **${r.done}** of ${w.ops.length} steps. \`/server undo\` takes it back.`)], components: [] }; await i.editReply(fin).catch(() => i.user.send(fin).catch(() => { })); // the reply is gone after 15 minutes
     } catch (e) { await i.editReply({ embeds: [embed(`❌ ${e.message}`, { color: COLOR.bad })], components: [] }).catch(() => { }); } finally { running.delete(i.guild.id); }
   });
 }
