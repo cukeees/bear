@@ -42,6 +42,14 @@ export function setLevel(g, u, { level, xp }) {
   db.run('INSERT INTO levels (guild, user, xp, level) VALUES (?, ?, ?, ?) ON CONFLICT (guild, user) DO UPDATE SET xp = excluded.xp, level = excluded.level', g, u, xp, l);
   return { xp, level: l };
 }
+// people who already have a level role (from MEE6 or another bot, which count the same way) get at least that level
+export async function liftLevels(g) {
+  await g.members.fetch().catch(() => { }); const list = Object.entries(settings(g).levels.rewards).map(([l, r]) => [+l, r]), was = [];
+  for (const m of g.members.cache.values()) { if (m.user.bot) continue; const top = Math.max(0, ...list.filter(([, r]) => m.roles.cache.has(r)).map(([l]) => l)); if (!top) continue; const r = row(g.id, m.id); if (levelOf(r.xp).level >= top) continue; was.push([m.id, r.xp]); setLevel(g.id, m.id, { level: top }); }
+  return { was, n: was.length };
+}
+// "lvl50", "Level 10", "lv. 5" → [50, 10, 5]
+export function levelRoles(g) { const out = new Map(); for (const r of g.roles.cache.values()) { const m = !r.managed && r.name.normalize('NFKC').match(/(?:^|[^a-z])(?:lvl|lv|level|stufe|n[ií]vel)\s*[.:·|-]?\s*(\d{1,3})(?!\d)/i); if (m && +m[1] >= 1 && +m[1] <= 500 && !out.has(+m[1])) out.set(+m[1], r); } return [...out].sort((a, b) => a[0] - b[0]); }
 export function register() {
   B.on('messageCreate', async m => {
     if (!m.guild || m.author.bot || !m.member) return;
@@ -88,6 +96,7 @@ export function register() {
     .addSubcommand(s => s.setName('announce').setDescription('Announce level-ups at all').addBooleanOption(o => o.setName('on').setDescription('On').setRequired(true)))
     .addSubcommand(s => s.setName('reward').setDescription('Give a role at a level').addIntegerOption(o => o.setName('level').setDescription('Level').setRequired(true).setMinValue(1).setMaxValue(500)).addRoleOption(o => o.setName('role').setDescription('Role (empty = remove the reward)')))
     .addSubcommand(s => s.setName('rewards').setDescription('List role rewards'))
+    .addSubcommand(s => s.setName('connect').setDescription('Use the level roles you already have (like "lvl 10"), and give people the level of their role'))
     .addSubcommand(s => s.setName('multiplier').setDescription('XP multiplier (e.g. 2 for double XP)').addNumberOption(o => o.setName('x').setDescription('Multiplier').setRequired(true).setMinValue(0).setMaxValue(10)))
     .addSubcommand(s => s.setName('voice').setDescription('XP for time in voice channels').addBooleanOption(o => o.setName('on').setDescription('On').setRequired(true)).addIntegerOption(o => o.setName('per_minute').setDescription('XP per minute (normally 10)').setMinValue(1).setMaxValue(100)))
     .addSubcommand(s => s.setName('weekend').setDescription('Double XP on Saturdays and Sundays').addBooleanOption(o => o.setName('on').setDescription('On').setRequired(true)))
@@ -108,6 +117,12 @@ export function register() {
     if (sub === 'multiplier') return set(l => { l.multiplier = i.options.getNumber('x'); }, `XP ×${i.options.getNumber('x')}.`);
     if (sub === 'ignore') return set(l => { const c = i.options.getChannel('channel').id; l.ignoreChannels = l.ignoreChannels.includes(c) ? l.ignoreChannels.filter(x => x !== c) : [...l.ignoreChannels, c]; }, `Toggled XP in ${i.options.getChannel('channel')}.`);
     if (sub === 'reward') { const r = i.options.getRole('role'), lv = i.options.getInteger('level'); const no = r && giveable(i.member, r); if (no) return fail(i, `${no}.`); return set(l => { if (r) l.rewards[lv] = r.id; else delete l.rewards[lv]; }, r ? `Level ${lv} → ${r}.` : `Removed the level ${lv} reward.`); }
+    if (sub === 'connect') {
+      const all = levelRoles(i.guild); if (!all.length) return fail(i, 'I see no roles with a level in their name, like "lvl 10". Use `/levels reward` for each one.');
+      await i.deferReply(); const no = [], yes = all.filter(([, r]) => { const w = giveable(i.member, r); if (w) no.push(`${r}: ${w}`); return !w; });
+      update(i.guild, s => { s.levels.enabled = true; for (const [l, r] of yes) s.levels.rewards[l] = r.id; }); const { n } = await liftLevels(i.guild);
+      return say(i, embed(`${yes.map(([l, r]) => `level **${l}** → ${r}`).join('\n') || 'None could be connected.'}\n\n**${n}** ${n === 1 ? 'person' : 'people'} got the level of the role they already had.${no.length ? `\n\n**not possible**\n${no.join('\n')}` : ''}`, { title: '⭐ level roles connected' }));
+    }
     if (sub === 'rewards') { const s = settings(i.guild).levels; return say(i, Object.entries(s.rewards).sort((a, b) => a[0] - b[0]).map(([l, r]) => `level **${l}** → <@&${r}>`).join('\n') || 'No rewards yet.', { ephemeral: true }); }
     if (sub === 'set' || sub === 'givexp') {
       const u = i.options.getUser('user'), r = row(i.guild.id, u.id);

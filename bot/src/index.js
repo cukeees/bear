@@ -21,7 +21,7 @@ const client = new Client({
 });
 B.client = client;
 
-const MODULES = ['logging', 'moderation', 'automod', 'welcome', 'roles', 'tickets', 'levels', 'economy', 'utility', 'fun', 'community', 'channels', 'music', 'clips', 'brew', 'reports', 'extras', 'games', 'protect', 'config'];
+const MODULES = ['logging', 'moderation', 'automod', 'welcome', 'roles', 'tickets', 'levels', 'economy', 'utility', 'fun', 'community', 'channels', 'music', 'clips', 'brew', 'reports', 'extras', 'games', 'protect', 'server', 'config'];
 for (const m of MODULES) {
   const mod = await import(`./modules/${m}.js`);
   mod.register();

@@ -1,0 +1,144 @@
+// Tidying up a whole server with a plan. /server check makes a file: roles, channels, who may do what, bear's settings (no
+// messages). Someone who knows what they're doing (or an AI) writes a plan from it. /server apply shows what the plan would do,
+// and does it only after a click by the owner. /server undo puts everything back. A plan can't delete channels, roles or people.
+import { SlashCommandBuilder as S, PermissionFlagsBits as P, PermissionsBitField, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } from 'discord.js';
+import { B } from '../bear.js';
+import { db, settings, saveSettings } from '../db.js';
+import { isOwner } from '../config.js';
+import { setSafe } from '../web.js';
+import { setLevel, liftLevels } from './levels.js';
+import { embed, ok, fail, say, cut, COLOR } from '../util.js';
+import { log } from '../log.js';
+
+const NAMES = Object.keys(P), STRONG = ['ManageGuild', 'ManageRoles', 'ManageChannels', 'ManageWebhooks', 'BanMembers', 'KickMembers', 'ModerateMembers', 'ManageMessages', 'MentionEveryone', 'ManageGuildExpressions', 'ManageThreads', 'ManageNicknames', 'ViewAuditLog', 'MoveMembers', 'MuteMembers', 'DeafenMembers', 'ManageEvents'];
+const names = bits => new PermissionsBitField(bits).toArray(), bad = m => { throw new Error(m); };
+const boss = i => i.user.id === i.guild.ownerId || (isOwner(i.user.id) && i.member.permissions.has(P.Administrator));
+const TYPE = { 0: 'text', 2: 'voice', 4: 'category', 5: 'news', 13: 'stage', 15: 'forum', 16: 'media' }, MAKE = { text: 0, voice: 2, category: 4 };
+const overs = c => [...(c.permissionOverwrites?.cache?.values() || [])].map(o => ({ id: o.id, type: o.type === 1 ? 'member' : 'role', allow: names(o.allow), deny: names(o.deny) }));
+
+const KNOWN = NAMES.reduce((a, k) => a | P[k], 0n), rawOvers = c => [...(c.permissionOverwrites?.cache?.values() || [])].map(o => ({ id: o.id, type: o.type === 1 ? 'member' : 'role', allow: String(o.allow.bitfield), deny: String(o.deny.bitfield) })); // exact, for undo
+
+/* ---- the map ---- */
+export async function check(guild) {
+  await guild.members.fetch().catch(() => { }); const all = guild.roles.everyone.id, me = guild.members.me, found = [], role = id => guild.roles.cache.get(id);
+  const roles = [...guild.roles.cache.values()].sort((a, b) => b.position - a.position).map(r => ({ id: r.id, name: r.name, position: r.position, color: r.hexColor, shown: !!r.hoist, managed: !!r.managed, members: r.members.size, bear_can_change: r.position < me.roles.highest.position, permissions: names(r.permissions) }));
+  const chans = [...guild.channels.cache.values()].filter(c => !c.isThread?.()).sort((a, b) => a.rawPosition - b.rawPosition);
+  const channels = chans.map(c => {
+    const o = overs(c).map(x => ({ ...x, name: x.type === 'role' ? role(x.id)?.name ?? null : guild.members.cache.get(x.id)?.user.username ?? null }));
+    for (const x of o) if (!x.name) found.push(`#${c.name}: a rule for ${x.type === 'role' ? 'a role' : 'someone'} that isn't here anymore`); else if (x.type === 'member') found.push(`#${c.name}: a personal rule for ${x.name}`);
+    const e = o.find(x => x.id === all); if (e?.allow.some(p => STRONG.includes(p))) found.push(`#${c.name}: @everyone may ${e.allow.filter(p => STRONG.includes(p)).join(', ')}`);
+    const p = c.parentId && guild.channels.cache.get(c.parentId), key = l => JSON.stringify(l.filter(x => x.allow.length || x.deny.length).map(x => [x.id, [...x.allow].sort(), [...x.deny].sort()]).sort()); const same = p ? key(overs(c)) === key(overs(p)) : null; if (same === false) found.push(`#${c.name}: other rules than its category "${p.name}"`);
+    return { id: c.id, name: c.name, type: TYPE[c.type] || String(c.type), parent: c.parentId || null, position: c.rawPosition, topic: c.topic || null, nsfw: !!c.nsfw, slowmode: c.rateLimitPerUser || 0, same_as_category: same, rules: o };
+  });
+  const strong = roles.find(r => r.id === all)?.permissions.filter(p => p === 'Administrator' || STRONG.includes(p)) || []; if (strong.length) found.unshift(`@everyone may ${strong.join(', ')} in the whole server`);
+  for (const r of roles) if (!r.managed && r.permissions.includes('Administrator')) found.push(`@${r.name} (${r.members}) is Administrator`);
+  for (const r of roles) if (!r.managed && r.id !== all && !r.members) found.push(`@${r.name}: nobody has it`);
+  const s = structuredClone(settings(guild)); delete s.persistRoles;
+  return { found, map: { bear_map: 1, server: { id: guild.id, name: guild.name, members: guild.memberCount, bots: [...guild.members.cache.values()].filter(m => m.user.bot).map(m => ({ id: m.id, name: m.user.username, roles: [...m.roles.cache.values()].filter(r => r.id !== all).map(r => r.name) })), rules_channel: guild.rulesChannelId || null, afk_channel: guild.afkChannelId || null, bear: { top_role: me.roles.highest.name, administrator: me.permissions.has(P.Administrator) } }, found, roles, channels, bear_settings: s } };
+}
+
+/* ---- the plan ---- */
+const isRef = v => typeof v === 'string' && /^@[a-z0-9_-]{1,40}$/.test(v);
+export function readPlan(guild, actor, plan) {
+  if (plan?.bear_plan !== 1 || !Array.isArray(plan.ops)) bad('That isn\'t a plan for bear.'); if (plan.server !== guild.id) bad('That plan is for another server.'); if (!plan.ops.length || plan.ops.length > 300) bad('A plan has 1 to 300 steps.');
+  const refs = {}, lines = [], warn = [], me = guild.members.me, everyone = guild.roles.everyone.id, trial = structuredClone(settings(guild)); let n = 0;
+  const str = (v, max, what) => typeof v === 'string' && v.length >= 1 && v.length <= max ? v : bad(`step ${n}: ${what} isn't right`);
+  const role = id => refs[id]?.kind === 'role' ? refs[id] : guild.roles.cache.get(id) || bad(`step ${n}: no role ${cut(String(id), 30)}`), chan = id => refs[id]?.kind === 'channel' ? refs[id] : guild.channels.cache.get(id) || bad(`step ${n}: no channel ${cut(String(id), 30)}`);
+  const mine = r => { if (!r.kind && r.position >= me.roles.highest.position) bad(`step ${n}: @${r.name} is above bear. Move bear's role higher first`); return r; };
+  const perms = (l, who) => { if (!Array.isArray(l) || l.some(p => !NAMES.includes(p))) bad(`step ${n}: ${cut(String((l || []).find?.(p => !NAMES.includes(p))), 40)} isn't a permission`); if (l.includes('Administrator')) bad(`step ${n}: a plan can't give Administrator`); const s = l.filter(p => STRONG.includes(p)); if (s.length && who.id === everyone) bad(`step ${n}: @everyone can't get ${s.join(', ')}`); return l; };
+  const colour = v => /^#[0-9a-f]{6}$/i.test(v) ? v : bad(`step ${n}: ${cut(String(v), 20)} isn't a colour`), newRef = (r, kind, name) => { if (!isRef(r) || refs[r]) bad(`step ${n}: ref isn't right`); refs[r] = { kind, name, id: r }; };
+  const gains = (r, now, next) => { const g = next.filter(p => STRONG.includes(p) && !now.includes(p)); if (g.length) warn.push(`@${r.name} gets ${g.join(', ')}`); };
+  for (const o of plan.ops) {
+    n++; if (!o || typeof o !== 'object') bad(`step ${n} isn't right`);
+    if (o.do === 'rules') {
+      const c = chan(o.channel); if (!Array.isArray(o.set) || o.set.length > 60) bad(`step ${n}: set isn't right`);
+      const seen = new Set(); for (const x of o.set) { if (seen.has(x.id)) bad(`step ${n}: ${x.id} twice`); seen.add(x.id); const w = x.type === 'member' ? guild.members.cache.get(x.id) || bad(`step ${n}: no member ${cut(String(x.id), 30)}`) : role(x.id); const was = c.kind ? [] : overs(c).find(y => y.id === x.id)?.allow || [], a = perms(x.allow || [], w); perms((x.deny || []).filter(p => p !== 'Administrator'), {}); const g = a.filter(p => STRONG.includes(p) && !was.includes(p)); if (g.length) warn.push(`${w.name ? '@' + w.name : 'someone'} gets ${g.join(', ')} in #${c.name}`); }
+      const view = o.set.find(x => x.id === everyone)?.deny?.includes('ViewChannel'); lines.push(`🔐 **#${c.name}**: ${view ? 'hidden, except for ' + (o.set.filter(x => (x.allow || []).includes('ViewChannel')).map(x => x.type === 'member' ? 'someone' : '@' + role(x.id).name).join(', ') || 'nobody') : o.set.length ? `${o.set.length} rule${o.set.length > 1 ? 's' : ''}` : 'no own rules'}`);
+    } else if (o.do === 'role') {
+      const r = mine(role(o.id)), ch = []; if (o.name !== undefined && r.id !== everyone) { str(o.name, 100, 'name'); ch.push(`name "${o.name}"`); } if (o.color !== undefined) { colour(o.color); ch.push(o.color); } if (o.shown !== undefined) ch.push(o.shown ? 'shown separately' : 'not shown separately');
+      if (o.permissions !== undefined) { perms(o.permissions, r); const now = r.kind ? [] : names(r.permissions); gains(r, now, o.permissions); const less = now.filter(p => !o.permissions.includes(p)), more = o.permissions.filter(p => !now.includes(p)); if (less.length) ch.push(`loses ${less.join(', ')}`); if (more.length) ch.push(`gets ${more.join(', ')}`); } if (!ch.length) continue; lines.push(`🎭 **@${r.name}**: ${ch.join(' · ')}`);
+    } else if (o.do === 'channel') {
+      const c = chan(o.id), ch = []; if (o.name !== undefined) { str(o.name, 100, 'name'); ch.push(`name "${o.name}"`); } if (o.topic !== undefined) { if (o.topic !== null) str(o.topic, 1024, 'topic'); ch.push('topic'); } if (o.slowmode !== undefined) { if (!(o.slowmode >= 0 && o.slowmode <= 21600)) bad(`step ${n}: slowmode`); ch.push(`slowmode ${o.slowmode}s`); } if (o.parent !== undefined) ch.push(o.parent ? `into "${chan(o.parent).name}"` : 'out of its category'); if (ch.length) lines.push(`#️⃣ **#${c.name}**: ${ch.join(' · ')}`);
+    } else if (o.do === 'new-role') { str(o.name, 100, 'name'); if (o.color !== undefined) colour(o.color); newRef(o.ref, 'role', o.name); perms(o.permissions || [], {}); gains(refs[o.ref], [], o.permissions || []); lines.push(`➕ role **@${o.name}**`); }
+    else if (o.do === 'new-channel') { str(o.name, 100, 'name'); if (!Object.hasOwn(MAKE, o.type)) bad(`step ${n}: type is text, voice or category`); if (o.parent) chan(o.parent); newRef(o.ref, 'channel', o.name); lines.push(`➕ ${o.type} **#${o.name}** (hidden until its rules are set)`); }
+    else if (o.do === 'role-order' || o.do === 'channel-order') { if (!Array.isArray(o.ids) || !o.ids.length || o.ids.length > 250 || new Set(o.ids).size !== o.ids.length) bad(`step ${n}: ids isn't right`); for (const id of o.ids) o.do === 'role-order' ? mine(role(id)) : chan(id); lines.push(o.do === 'role-order' ? `↕️ order of ${o.ids.length} roles` : `↕️ order of ${o.ids.length} channels`); }
+    else if (o.do === 'setting') { const flat = JSON.stringify(o.value ?? null); if (!/"@[a-z0-9_-]+"/.test(flat)) setSafe(guild, actor, trial, str(o.path, 80, 'path'), o.value); else str(o.path, 80, 'path'); lines.push(`🧸 bear: \`${o.path}\` → ${cut(flat, 90)}`); }
+    else if (o.do === 'levels-from-roles') lines.push('⭐ levels from the level roles people already have');
+    else bad(`step ${n}: bear doesn't know "${cut(String(o.do), 30)}"`);
+  }
+  return { ops: plan.ops, lines, warn: [...new Set(warn)] };
+}
+
+const deep = (v, refs) => isRef(v) && refs[v] ? refs[v] : Array.isArray(v) ? v.map(x => deep(x, refs)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [refs[k] || k, deep(x, refs)])) : v;
+const bits = l => new PermissionsBitField(typeof l === 'string' ? BigInt(l) : l || []), tint = r => ({ primaryColor: r.colors?.primaryColor ?? parseInt(r.hexColor.slice(1), 16), ...(r.colors?.secondaryColor != null ? { secondaryColor: r.colors.secondaryColor } : {}), ...(r.colors?.tertiaryColor != null ? { tertiaryColor: r.colors.tertiaryColor } : {}) });
+const setRules = (c, l) => c.permissionOverwrites.set(l.map(x => ({ id: x.id, type: x.type === 'member' ? 1 : 0, allow: bits(x.allow), deny: bits(x.deny) })), 'server plan');
+export async function applyPlan(guild, actor, ops, tell = async () => { }) {
+  const refs = {}, back = [], failed = [], id = v => refs[v] || v, why = 'server plan'; let done = 0;
+  back.push({ do: 'settings', data: structuredClone(settings(guild)) });
+  for (const [k, o] of ops.entries()) {
+    try {
+      if (o.do === 'rules') { const c = guild.channels.cache.get(id(o.channel)), was = rawOvers(c); await setRules(c, o.set.map(x => ({ ...x, id: id(x.id) }))); back.push({ do: 'rules', channel: c.id, set: was }); }
+      else if (o.do === 'role') { const r = guild.roles.cache.get(id(o.id)), was = { do: 'role', id: r.id, name: r.name, colors: tint(r), hoist: !!r.hoist, permissions: String(r.permissions.bitfield) }, e = { reason: why }; if (o.name !== undefined && r.id !== guild.id) e.name = o.name; if (o.color !== undefined) e.colors = { primaryColor: o.color }; if (o.shown !== undefined) e.hoist = !!o.shown; if (o.permissions !== undefined) e.permissions = new PermissionsBitField(bits(o.permissions).bitfield | (r.permissions.bitfield & ~KNOWN)); await r.edit(e); back.push(was); }
+      else if (o.do === 'channel') { const c = guild.channels.cache.get(id(o.id)), was = { do: 'channel', id: c.id, name: c.name, topic: c.topic ?? null, slowmode: c.rateLimitPerUser || 0, parent: c.parentId || null, keys: ['name', 'topic', 'slowmode', 'parent'].filter(x => o[x] !== undefined) }, e = { reason: why }; if (o.name !== undefined) e.name = o.name; if (o.topic !== undefined) e.topic = o.topic; if (o.slowmode !== undefined) e.rateLimitPerUser = o.slowmode; if (o.parent !== undefined) { e.parent = o.parent ? id(o.parent) : null; e.lockPermissions = false; } await c.edit(e); back.push(was); }
+      else if (o.do === 'new-role') { const r = await guild.roles.create({ name: o.name, colors: { primaryColor: o.color || '#000000' }, hoist: !!o.shown, permissions: bits(o.permissions), reason: why }); refs[o.ref] = r.id; back.push({ do: 'made-role', id: r.id }); }
+      else if (o.do === 'new-channel') { const c = await guild.channels.create({ name: o.name, type: MAKE[o.type], parent: o.parent ? id(o.parent) : undefined, topic: o.topic, reason: why, permissionOverwrites: [{ id: guild.id, deny: [P.ViewChannel] }, { id: guild.members.me.id, allow: [P.ViewChannel, P.SendMessages, P.Connect] }] }); refs[o.ref] = c.id; back.push({ do: 'made-channel', id: c.id }); }
+      else if (o.do === 'role-order') { const list = o.ids.map(x => guild.roles.cache.get(id(x))), was = list.map(r => ({ role: r.id, position: r.position })), slots = was.map(x => x.position).sort((a, b) => b - a); await guild.roles.setPositions(list.map((r, n) => ({ role: r.id, position: slots[n] }))); back.push({ do: 'role-order', was }); } // first = highest
+      else if (o.do === 'channel-order') { const list = o.ids.map(x => guild.channels.cache.get(id(x))), was = list.map(c => ({ channel: c.id, position: c.rawPosition })); await guild.channels.setPositions(list.map((c, n) => ({ channel: c.id, position: n }))); back.push({ do: 'channel-order', was }); }
+      else if (o.do === 'setting') { const s = structuredClone(settings(guild)); setSafe(guild, actor, s, o.path, deep(o.value, refs)); saveSettings(guild, s); }
+      else if (o.do === 'levels-from-roles') { const l = await liftLevels(guild); back.push({ do: 'levels', was: l.was }); }
+      done++;
+    } catch (e) { failed.push(`step ${k + 1} (${o.do}): ${e.message}`); log.warn(`[server] step ${k + 1}:`, e.message); }
+    if (k % 8 === 7) await tell(k + 1).catch(() => { });
+  }
+  const all = db.kvGet('undo:' + guild.id, []); all.push({ at: Date.now(), by: actor.id, back }); db.kvSet('undo:' + guild.id, all.slice(-5)); return { done, failed };
+}
+export async function undo(guild) {
+  const all = db.kvGet('undo:' + guild.id, []), last = all.pop(); if (!last) return null; const failed = []; let done = 0;
+  for (const o of last.back.reverse()) try {
+    const c = () => guild.channels.cache.get(o.channel || o.id), r = () => guild.roles.cache.get(o.id);
+    if (o.do === 'rules') { if (c()) await setRules(c(), o.set.filter(x => x.type === 'member' || guild.roles.cache.has(x.id))); }
+    else if (o.do === 'role') { if (r()) await r().edit({ ...(o.id === guild.id ? {} : { name: o.name, colors: o.colors, hoist: o.hoist }), permissions: bits(o.permissions), reason: 'undo' }); }
+    else if (o.do === 'channel') { const e = { reason: 'undo' }; for (const k of o.keys) { if (k === 'slowmode') e.rateLimitPerUser = o.slowmode; else if (k === 'parent') { e.parent = o.parent; e.lockPermissions = false; } else e[k] = o[k]; } await c()?.edit(e); }
+    else if (o.do === 'made-role') await r()?.delete('undo'); else if (o.do === 'made-channel') await c()?.delete('undo');
+    else if (o.do === 'role-order') await guild.roles.setPositions(o.was.filter(x => guild.roles.cache.has(x.role))); else if (o.do === 'channel-order') await guild.channels.setPositions(o.was.filter(x => guild.channels.cache.has(x.channel)));
+    else if (o.do === 'settings') saveSettings(guild, o.data); else if (o.do === 'levels') for (const [u, xp] of o.was) setLevel(guild.id, u, { xp });
+    done++;
+  } catch (e) { failed.push(`${o.do}: ${e.message}`); }
+  db.kvSet('undo:' + guild.id, all); return { done, failed, at: last.at };
+}
+
+const waiting = new Map(), running = new Set();
+const end = (r, t) => embed(`${r.failed.length ? '⚠️' : '✅'} ${t}${r.failed.length ? `\n\n**didn't work (${r.failed.length}):**\n${cut(r.failed.join('\n'), 1500)}` : ''}`, { color: r.failed.length ? COLOR.pink : COLOR.ok });
+export function register() {
+  B.slash(new S().setName('server').setDescription('Tidy up the whole server with a plan (owner only)').setDefaultMemberPermissions(P.Administrator)
+    .addSubcommand(s => s.setName('check').setDescription('Look at all roles, channels and permissions, and make a file of it'))
+    .addSubcommand(s => s.setName('apply').setDescription('Show what a plan would change, then do it').addAttachmentOption(o => o.setName('file').setDescription('The plan (.json)').setRequired(true)))
+    .addSubcommand(s => s.setName('undo').setDescription('Put everything back the way it was before the last plan')), async i => {
+    if (!boss(i)) return fail(i, 'Only the owner of the server can do that.'); const sub = i.options.getSubcommand(); await i.deferReply({ flags: 64 });
+    if (sub === 'check') {
+      const { found, map } = await check(i.guild); const file = new AttachmentBuilder(Buffer.from(JSON.stringify(map, null, 1)), { name: 'server-map.json' });
+      return say(i, { embeds: [embed(`**${map.roles.length}** roles · **${map.channels.length}** channels\n\n${found.length ? `**worth a look (${found.length})**\n${cut(found.map(x => '• ' + x).join('\n'), 2600)}` : 'Nothing odd found.'}\n\n-# The file has roles, channels, permissions and bear's settings. No messages.`, { title: 'server check' })], files: [file] });
+    }
+    if (running.has(i.guild.id)) return fail(i, 'A plan is running right now.');
+    if (sub === 'undo') { running.add(i.guild.id); try { const r = await undo(i.guild); return r ? say(i, end(r, 'Everything is back the way it was before the last plan.')) : fail(i, 'There is nothing to undo.'); } finally { running.delete(i.guild.id); } }
+    const f = i.options.getAttachment('file'); if (f.size > 500e3) return fail(i, 'That file is too big for a plan.');
+    try {
+      await i.guild.members.fetch().catch(() => { }); const plan = JSON.parse(await (await fetch(f.url, { signal: AbortSignal.timeout(15e3) })).text()), r = readPlan(i.guild, i.member, plan), id = Math.random().toString(36).slice(2, 10);
+      waiting.set(id, { ops: plan.ops, user: i.user.id, guild: i.guild.id, at: Date.now() }); for (const [k, v] of waiting) if (Date.now() - v.at > 14 * 60e3) waiting.delete(k);
+      let list = '', shown = 0; for (const l of r.lines) { if (list.length + l.length > 2300) break; list += l + '\n'; shown++; }
+      return say(i, { embeds: [embed(`${r.warn.length ? `⚠️ **stronger rights**\n${cut(r.warn.map(x => '• ' + x).join('\n'), 700)}\n\n` : ''}${list}${shown < r.lines.length ? `…and ${r.lines.length - shown} more (all of them are in the file next to this)\n` : ''}\n-# Nothing has changed yet. \`/server undo\` takes it back afterwards.`, { title: `the plan · ${r.lines.length} changes` })],
+        ...(shown < r.lines.length ? { files: [new AttachmentBuilder(Buffer.from([...r.warn.map(x => '! ' + x), ...r.lines].join('\n')), { name: 'all-changes.txt' })] } : {}),
+        components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`srv:go:${id}`).setLabel('do it').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`srv:no:${id}`).setLabel('cancel').setStyle(ButtonStyle.Secondary))] });
+    } catch (e) { return fail(i, e instanceof SyntaxError ? 'That file isn\'t a plan.' : e.message); }
+  });
+  B.button('srv', async (i, what, id) => {
+    const w = waiting.get(id); if (!boss(i) || (w && w.user !== i.user.id)) return fail(i, 'Only the owner of the server can do that.'); waiting.delete(id);
+    if (what === 'no') return i.update({ embeds: [embed('Cancelled. Nothing was changed.')], components: [], files: [], attachments: [] });
+    if (!w || w.guild !== i.guild.id || Date.now() - w.at > 14 * 60e3) return i.update({ embeds: [embed('That took too long. Use `/server apply` again.')], components: [], attachments: [] });
+    if (running.has(i.guild.id)) return fail(i, 'A plan is running right now.'); running.add(i.guild.id);
+    try {
+      await i.update({ embeds: [embed(`working on it… 0 of ${w.ops.length}`)], components: [], files: [], attachments: [] }); readPlan(i.guild, i.member, { bear_plan: 1, server: i.guild.id, ops: w.ops }); // things may have changed in the meantime
+      const r = await applyPlan(i.guild, i.member, w.ops, k => i.editReply({ embeds: [embed(`working on it… ${k} of ${w.ops.length}`)] })); await i.editReply({ embeds: [end(r, `Done: **${r.done}** of ${w.ops.length} steps. \`/server undo\` takes it back.`)], components: [] });
+    } catch (e) { await i.editReply({ embeds: [embed(`❌ ${e.message}`, { color: COLOR.bad })], components: [] }).catch(() => { }); } finally { running.delete(i.guild.id); }
+  });
+}

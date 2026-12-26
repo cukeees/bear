@@ -38,7 +38,7 @@ export async function startBot() {
   const user = { id: '900000000000000099', username: 'bear', displayAvatarURL: () => face(5), presence: null, setActivity() { }, setStatus() { }, tag: 'bear' }, handlers = {};
   const client = { user, ws: { ping: 42 }, users: { cache: new Collection(), fetch: async i => client.users.cache.get(i) || Promise.reject(new Error('Unknown User')) }, guilds: { cache: new Collection() }, channels: { cache: new Collection(), fetch: async i => client.channels.cache.get(i) }, on: (e, f) => { (handlers[e] ||= []).push(f); }, once() { }, generateInvite: () => '' };
   const { B } = await import('../bot/src/bear.js'), dash = await import('../bot/src/dashboard-link.js'); B.client = client;
-  for (const m of ['logging', 'moderation', 'automod', 'welcome', 'roles', 'tickets', 'levels', 'economy', 'utility', 'fun', 'community', 'channels', 'music', 'clips', 'brew', 'reports', 'extras', 'games', 'protect', 'config']) { const x = await import(`../bot/src/modules/${m}.js`); x.register(); if (x.musicStatus) B.musicStatus = x.musicStatus; }
+  for (const m of ['logging', 'moderation', 'automod', 'welcome', 'roles', 'tickets', 'levels', 'economy', 'utility', 'fun', 'community', 'channels', 'music', 'clips', 'brew', 'reports', 'extras', 'games', 'protect', 'server', 'config']) { const x = await import(`../bot/src/modules/${m}.js`); x.register(); if (x.musicStatus) B.musicStatus = x.musicStatus; }
   for (const t of B.timers) clearInterval(t); dash.registerTerminal(); return { B, dash, client, emit: async (e, ...a) => { for (const f of handlers[e] || []) await f(...a); } };
 }
 

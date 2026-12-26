@@ -106,3 +106,8 @@ Your Brew library folders only exist on your PC, so on a server your own songs h
 
 Never upload `node_modules`. bear makes the `data` folder by itself: it holds levels, settings and cases, so download a copy now and then.
 To update: stop bear, upload the files from `bear-update.zip` over the old ones (there is no `.env` in it), start. Keep `.env` and `data`.
+
+## Tidying up a whole server
+
+- `/levels connect` finds roles like "lvl 10", uses them as level rewards and gives people the level of the role they already have.
+- `/server check` (owner only) makes a file with all roles, channels and permissions, without messages. A plan made from it goes back in with `/server apply`, which shows every change first. `/server undo` takes the last plan back.
