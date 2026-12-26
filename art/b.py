@@ -1,13 +1,14 @@
 from base import *
 import base
+WW,TAPER,EXP,EX,ER=11.3,-.11,2.25,4.9,3.1
 RGB.update({k:tuple(int(v[i:i+2],16) for i in(0,2,4)) for k,v in dict(o='24110f',a1='955a3d',a2='774433',a3='56302a',ah='b87a50',d1='f7dcb4',d2='e2b988',d3='c08f68',br='f0b878',E1='fffaf2',E2='d9cfd8',in1='e88aa6',in2='b85a80',tn='ff8fae',tn2='e0607f',bl='e8798a',ck1='e6ab62',ck2='c98646',ck3='9c5d36',ckh='f7cd8c',cd='4a2620',cdh='7a4636').items()})
 P.update({'1':'a1','2':'a2','3':'a3','4':'ah','5':'d1','6':'d2','7':'d3','n':'k','W':'E1','q':'E2','T':'tn','U':'tn2','u':'br'})
 def bear(dx=0,dy=0,sq=0,ear=0,flop=0,red=0,tuft=0):
     """chunky, wider at the bottom. sq: flatter (+) or taller (-)"""
-    p=Px(); cx=15.5+dx; b=28.6+dy; w=13.4+sq*.8; h=10.2-sq*.7
+    p=Px(); cx=15.5+dx; b=28.6+dy; w=WW+sq*.8; h=10.4-sq*.7
     # ears: small, far apart; his left one is chewed
     for s in(-1,1):
-        ex=cx+s*9.6; ey=b-h*2+2.2+ear+(flop if s>0 else 0)
+        ex=cx+s*8.3; ey=b-h*2+1.6+ear+(flop if s>0 else 0)
         p.ell(ex,ey,3.9,3.9,'a2' if s>0 else 'a1'); p.ell(ex+.2,ey+.9,2,2.1,'in2'); p.ell(ex+.5,ey+1.3,1.2,1.4,'in1')
         if s>0:
             for x,y in((2,-4),(3,-3),(3,-2),(2,-3),(4,-2),(4,-3)): 
@@ -19,7 +20,7 @@ def bear(dx=0,dy=0,sq=0,ear=0,flop=0,red=0,tuft=0):
             for x in range(N):
                 t=(y-(cy+oy))/(h-k)
                 if abs(t)<=1:
-                    ww=(w-k)*(1-abs(t)**2.7)**(1/2.7)*(1+.07*t)
+                    ww=(w-k)*(1-abs(t)**EXP)**(1/EXP)*(1+TAPER*t)
                     if abs(x-(cx+ox))<=ww: p.g[y,x]=c
     blob(0,0,0,'a3'); blob(-.5,-.7,.7,'a2'); blob(-1.2,-1.5,1.9,'a1')
     for y in range(N):   # no single-pixel bumps at the cheeks
@@ -31,7 +32,7 @@ def bear(dx=0,dy=0,sq=0,ear=0,flop=0,red=0,tuft=0):
         if e.count(far)<4:
             for y,v in zip(ys,e):
                 if v==far: p.g[y,v]=''
-    for x,y in((-8,-5),(-7,-6),(-6,-6),(-9,-4),(-9,-3)): p.put(int(cx+x),int(round(cy+y)),'ah')
+    for x,y in((-6,-6),(-5,-7),(-7,-5),(-7,-4)): p.put(int(cx+x),int(round(cy+y)),'ah')
     top=int(round(cy-h)); X=int(cx)+tuft                       # scruffy hair
     p.art(X-2,top-3,['...1.','1.11.','.1112','..112'],P)
     if red:
@@ -41,12 +42,12 @@ def bear(dx=0,dy=0,sq=0,ear=0,flop=0,red=0,tuft=0):
     p.c=(cx,cy,b,h); return p
 def snout(p,mouth='smile',oy=0):
     cx,cy,b,h=p.c; x=int(cx-.5); y=int(round(b-8.4))+oy
-    p.ell(cx,y+4,7.6,4.7,'d2',e=2.4); p.ell(cx-.4,y+3.5,7,4,'d1',e=2.4)
+    p.ell(cx,y+3.4,6.1,4.3,'d2',e=2.2); p.ell(cx-.4,y+3,5.5,3.6,'d1',e=2.2)
     p.art(x-2,y-2,['nnnnnn','nWqnnn','.nnnn.','..nn..'],P)
     M={'smile':(-4,1,['n........n','.n..nn..n.','..nn..nnW.']),'grin':(-5,1,['nnnnnnnnnnnn','nWWnWWnWWnWn','.nWnWWnWWnn.','..nnnnnnnn..']),'laugh':(-4,1,['nnnnnnnnnn','nWWnRRRnWn','nRRRRRRRRn','.nRTTTTRn.','..nTTTTn..','...nnnn...']),'flat':(-3,3,['nnnnnnnn']),'smirk':(-3,1,['.......n','......n.','nnnnnn..','....W...']),'pout':(-3,2,['..nnnn..','.n....n.','..TTTT..']),'sob':(-4,1,['..nnnnnn..','.nRRRRRRn.','nRRRRRRRRn','nRTTTTTTRn','.nnnnnnnn.']),'jaw':(-3,1,['.nnnnnn.','nWWnnWWn','nRRRRRRn','nRRRRRRn','nRTTTTRn','nTTTTTTn','.nnnnnn.']),'derp':(-3,1,['n......n','.nnnnnn.','..nTTUn.','...TTU..','...TTU..','....T...']),'rage':(-5,1,['nnnnnnnnnnnn','nWnWWnWWnWWn','nnRRRRRRRRnn','nWnWWnWWnWWn','.nnnnnnnnnn.']),'chew1':(-3,2,['.nnnnnn.','n......n']),'chew2':(-3,3,['.nnnn...','n...nn..']),'o':(-1,2,['.nn.','nRRn','nRRn','.nn.']),'kiss':(0,2,['nn.','..n','nn.','..n','nn.']),'drool':(-3,1,['n......n','.nnnnnn.','...nRn..','...TTb..','.....b..','....iB..']),'wob':(-4,2,['.nn..nn..n','n..nn..nn.'])}
     a,c,r=M[mouth]; p.art(x+a+(0 if a!=-1 else 0),y+1+c,r,P)
-def eye(p,s,kind='open',px=0,py=0,r=3.5,lid=0,pup=3,oy=0):
-    cx,cy,b,h=p.c; ex=cx+s*5.9; ey=b-12.2+oy
+def eye(p,s,kind='open',px=0,py=0,r=ER,lid=0,pup=3,oy=0):
+    cx,cy,b,h=p.c; ex=cx+s*EX; ey=b-12.2+oy
     X=int(round(ex-.5)); Y=int(round(ey))
     if kind=='open':
         p.ell(ex,ey,r+.9,r+.9,'a3'); p.ell(ex,ey,r,r,'E1'); 
@@ -66,12 +67,12 @@ def eye(p,s,kind='open',px=0,py=0,r=3.5,lid=0,pup=3,oy=0):
         p.art(X-len(R[0])//2+1,Y-len(R)//2,R,P,flip=(s>0 and kind=='gt'))
 def brow(p,s,kind,oy=0):
     cx,cy,b,h=p.c; R={'up':['.uuu.','uu.uu'],'mad':['uu...','.uuu.','...uu'],'sad':['...uu','.uuu.','uu...'],'flat':['uuuuu'],'high':['..uu.','uuu.u']}[kind]
-    x=int(cx+s*6.2)-2+(1 if s>0 else 0); p.art(x,int(round(b-18.6))+oy,R,P,flip=(s>0))
+    x=int(cx+s*5.4)-2+(1 if s>0 else 0); p.art(x,int(round(b-18.6))+oy,R,P,flip=(s>0))
 def blush(p,c='bl'):
     cx,cy,b,h=p.c
     for s in(-1,1):
-        for y,l in((0,3),(1,3)):
-            for k in range(l): p.put(int(cx+s*10.3)+k-1+(1 if s>0 else 0),int(round(b-7.5))+y,c)
+        for y,l in((0,2),(1,2)):
+            for k in range(l): p.put(int(cx+s*8.3)+k-1+(1 if s>0 else 0),int(round(b-7.5))+y,c)
 def mk(L=None,R=None,mouth='smile',brows=None,bl=True,**h):
     p=bear(**h); 
     if bl: blush(p)

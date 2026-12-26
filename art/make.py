@@ -7,11 +7,11 @@ MUG=['ssssssss..','sttttttSss','sssssssS.S','sspssspS.S','sspppppSs.','sssppssS.
 o=dict
 # ---- bear, still ----
 save('bear_smile',fin(mk(o(pup=4,px=.5))))
-save('bear_grin',fin(mk(o(pup=2,r=3.6),mouth='grin',brows='mad')))
+save('bear_grin',fin(mk(o(pup=2,r=3.2),mouth='grin',brows='mad')))
 save('bear_sus',fin(mk(o(px=1.6,lid=3),mouth='flat',brows=('flat','high'))))
-save('bear_laugh',fin(mk(o(kind='gt'),mouth='laugh'),item(['.i.','bib','bbB','.B.'],0,19),item(['.i.','bib','bbB','.B.'],28,19)))
+save('bear_laugh',fin(mk(o(kind='gt'),mouth='laugh'),item(['.i.','bib','bbB','.B.'],2,19),item(['.i.','bib','bbB','.B.'],26,19)))
 save('bear_derp',fin(mk(o(px=-1.4,py=-1.2),o(px=1.4,py=1.2),mouth='derp',tuft=1)))
-save('bear_jaw',fin(mk(o(pup=1,r=4.1,oy=-1),mouth='jaw',sq=-1)))
+save('bear_jaw',fin(mk(o(pup=1,r=3.7,oy=-1),mouth='jaw',sq=-1)))
 save('bear_please',fin(mk(o(pup=5,r=4,py=.6),mouth='pout',brows='sad',ear=1)))
 save('bear_love',fin(mk(o(kind='heart'),mouth='drool')))
 save('bear_smug',fin(mk(o(px=-1.4,lid=3),mouth='smirk',brows=('flat','high'))))
@@ -19,7 +19,7 @@ save('bear_dead',fin(mk(o(kind='x'),mouth='derp',bl=False)))
 save('bear_star',fin(mk(o(kind='star'),mouth='laugh')))
 save('bear_side',fin(mk(o(px=2,pup=3),mouth='flat')))
 save('bear_wink',fin(mk(o(pup=4),o(kind='line'),mouth='smirk',brows=('high','flat'))))
-p=mk(o(kind='line'),mouth='smirk'); p.art(5,14,['kkkkkkkkkkkkkkkkkkkkk','kwkvvkkkk..kwkvvkkkkk','kkwkvkkkk..kkwkvkkkk.','.kkkkkkk....kkkkkkk..','..kkkkk......kkkkk...'],P); save('bear_cool',fin(p))
+p=mk(o(kind='line'),mouth='smirk'); p.art(6,14,['kkkkkkkkkkkkkkkkkkkk','kwkvvkkk..kwkvvkkkkk','kkwkvkkk..kkwkvkkkk.','.kkkkkk....kkkkkkk..','..kkkk......kkkkk...'],P); save('bear_cool',fin(p))
 save('bear_kiss',fin(mk(o(kind='shut'),o(pup=4),mouth='kiss'),item(HS,24,21),item(HEART,24,1)))
 p=mk(o(px=1,py=-1.4),mouth='flat',brows=('flat','high')); save('bear_hmm',fin(p,paw(6,27),item(['.vvv.','vV.Vv','...Vv','..vV.','..v..','.....','..v..'],26,0)))
 save('bear_hug',fin(mk(o(kind='happy'),mouth='smile'),item(HEART,12,25),paw(5,27),paw(20,27,True)))
@@ -28,10 +28,10 @@ G=['...pp.pp...','....ppp....','ssssspssssS','sssssPssssS','ZZZZZPZZZZZ','sssssp
 def phones(p):
     cx,cy,b,h=p.c; cx=int(cx)
     q=Px()
-    for x in range(-9,11): 
-        y=int(round(b-h*2-1+(abs(x-.5)/9)**3*3)); q.put(cx+x,y,'p1' if x<3 else 'p2'); q.put(cx+x,y+1,'p2' if x<3 else 'p3')
+    for x in range(-8,10): 
+        y=int(round(b-h*2-1+(abs(x-.5)/8)**3*3)); q.put(cx+x,y,'p1' if x<3 else 'p2'); q.put(cx+x,y+1,'p2' if x<3 else 'p3')
     for s in(-1,1):
-        X=cx+(-14 if s<0 else 12)
+        X=cx+(-12 if s<0 else 10)
         for y in range(8):
             for k in range(4):
                 if y in(0,7) and k==(0 if s<0 else 3): continue
@@ -50,7 +50,7 @@ gif('bear_wave',fr,[80,80,120,80,80,120])
 fr=[]
 for k in range(8):
     f=fin(mk(o(kind='gt'),mouth='sob',brows=None,ear=1,flop=1,sq=k%2)); 
-    for s,x0 in((-1,7),(1,21)):
+    for s,x0 in((-1,8),(1,20)):
         for j in range(12):
             y=18+j; c='bh' if (j-k)%4==0 else 'b1'
             for w in range(4): f.put(x0+w,y,'b2' if w==3 else c)
@@ -61,7 +61,7 @@ gif('bear_sob',fr,80)
 fr=[]                                                        # rage: builds up, then explodes
 for k in range(14):
     lv=min(k*2.6,16); hot=k>=7; dx=0 if not hot else [1,-1][k%2]
-    f=mk(o(pup=3 if k<4 else 2,lid=1 if k<4 else 2,r=3.5) if not hot else o(pup=1,r=4),mouth='flat' if k<4 else 'wob' if k<7 else 'rage',brows='flat' if k<4 else 'mad',red=lv,bl=False,dx=dx,sq=-1 if hot and k%2 else 0); fin(f)
+    f=mk(o(pup=3 if k<4 else 2,lid=1 if k<4 else 2,r=3.1) if not hot else o(pup=1,r=3.6),mouth='flat' if k<4 else 'wob' if k<7 else 'rage',brows='flat' if k<4 else 'mad',red=lv,bl=False,dx=dx,sq=-1 if hot and k%2 else 0); fin(f)
     if hot:
         for i,x in enumerate((6,14,22)):
             hh=[3,5,4,6][(k+i)%4]
@@ -113,7 +113,7 @@ for k in range(10):
 gif('bear_sip',fr,[300,300,80,80,250,250,80,80,300,300])
 fr=[]                                                        # no thoughts, spinning
 for k in range(12):
-    a=k*math.pi/6; f=mk(o(px=1.8*math.cos(a),py=1.8*math.sin(a),r=3.9,pup=2),o(px=1.8*math.cos(-a+2),py=1.8*math.sin(-a+2),r=3.9,pup=2),mouth='wob',flop=k%6//3); fr.append(tilt(fin(f),[0,1,1,2,1,1,0,-1,-1,-2,-1,-1][k]))
+    a=k*math.pi/6; f=mk(o(px=1.8*math.cos(a),py=1.8*math.sin(a),r=3.5,pup=2),o(px=1.8*math.cos(-a+2),py=1.8*math.sin(-a+2),r=3.5,pup=2),mouth='wob',flop=k%6//3); fr.append(tilt(fin(f),[0,1,1,2,1,1,0,-1,-1,-2,-1,-1][k]))
 gif('bear_dizzy',fr,80)
 fr=[]                                                        # vibrating with excitement
 for k in range(6):
