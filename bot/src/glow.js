@@ -43,3 +43,5 @@ export function barPiece(name, hue) {
   const c = hue === 'w' ? '#f4f0ee' : `rgb(${rgb(+hue, .85, .7)})`, grey = '#5c4f4f', k = name.endsWith('k'), a = name[1] === '1' ? 20 : 0, z = name[1] === '3' ? 108 : 128, right = k ? grey : c;
   return draw(`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><rect x="${a}" y="51" width="${64 - a}" height="26" fill="${c}"/><rect x="64" y="51" width="${z - 64}" height="26" fill="${right}"/>${a ? `<circle cx="20" cy="64" r="13" fill="${c}"/>` : ''}${z < 128 ? `<circle cx="108" cy="64" r="13" fill="${right}"/>` : ''}${k ? '<circle cx="64" cy="64" r="34" fill="#fff"/>' : ''}</svg>`);
 }
+/** a picture as n × n points, three bytes each */
+export async function pixels(src, n) { const b = await load(src); return b ? new Uint8Array(await ff(['-vf', `scale=${n}:${n}:force_original_aspect_ratio=increase:flags=area,crop=${n}:${n},format=rgb24`, ...raw], b)) : null; }

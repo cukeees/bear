@@ -1,4 +1,5 @@
 // Levels: XP for chatting (once a minute) and for time in voice, level-up messages, role rewards, rank + leaderboard.
+import { levelCard, rankCard, boxed, nameOf } from '../cards.js';
 import { bar } from '../icons.js';
 import { glowing } from '../box.js';
 import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType } from 'discord.js';
@@ -31,7 +32,11 @@ async function giveXp(member, amount, channel, kind) {
   }
   if (!s.announce) return;
   const target = s.channel ? g.channels.cache.get(s.channel) : channel;
-  if (target?.isTextBased()) await target.send({ content: fill(s.message, member, { level }), allowedMentions: { users: [member.id] } }).catch(() => { });
+  if (!target?.isTextBased()) return; const words = fill(s.message, member, { level }), role = rewards.findLast(([l]) => l > r.level && l <= level)?.[1];
+  if (s.image && (level % 5 === 0 || role)) { // the special ones get a picture
+    const file = await levelCard(member.user, nameOf(member.user, member), level, role && g.roles.cache.get(role)?.name); if (file && await target.send(boxed(words, file, { users: [member.id] })).then(() => true, () => false)) return;
+  }
+  await target.send({ content: words, allowedMentions: { users: [member.id] } }).catch(() => { });
 }
 
 export const weekTop = (g, n) => db.all('SELECT user, SUM(xp) AS v FROM xpday WHERE guild = ? AND day > ? GROUP BY user ORDER BY v DESC LIMIT ?', g, new Date(Date.now() - 7 * 86400e3).toISOString().slice(0, 10), n);
@@ -77,6 +82,8 @@ export function register() {
   B.slash(new S().setName('rank').setDescription('Your level (or someone else\'s)').addUserOption(o => o.setName('user').setDescription('Who')), async i => {
     const u = i.options.getUser('user') || i.user, r = row(i.guild.id, u.id), l = levelOf(r.xp);
     const pos = db.get('SELECT COUNT(*) + 1 AS n FROM levels WHERE guild = ? AND xp > ?', i.guild.id, r.xp).n;
+    const file = await i.deferReply().then(() => rankCard(u, nameOf(u, i.options.getMember?.('user') || (u.id === i.user.id ? i.member : null)), { level: l.level, place: pos, part: l.into / l.next, xp: `${num(l.into)} / ${num(l.next)} XP` }));
+    if (file) return i.editReply(boxed(`**${num(r.xp)}** XP in total · **${num(r.msgs)}** messages · **${dur((r.voice || 0) * 60e3)}** in voice`, file));
     say(i, glowing(embed(`### Level ${l.level} · #${pos}\n${bar(l.into / l.next)}\n-# ${num(l.into)} / ${num(l.next)} XP to level ${l.level + 1}\n**${num(r.xp)}** XP in total · **${num(r.msgs)}** messages · **${dur((r.voice || 0) * 60e3)}** in voice`, { author: { name: u.globalName || u.username, iconURL: u.displayAvatarURL({ size: 128 }) }, color: COLOR.pink }), u.displayAvatarURL({ extension: 'png', forceStatic: true, size: 1024 })));
   });
   B.slash(new S().setName('leaderboard').setDescription('Top members').addStringOption(o => o.setName('by').setDescription('Sort by').addChoices({ name: 'levels', value: 'xp' }, { name: 'cookies (economy)', value: 'money' }, { name: 'messages', value: 'msgs' }, { name: 'time in voice', value: 'voice' }, { name: 'XP this week', value: 'week' }, { name: 'invites', value: 'invites' })), async i => {

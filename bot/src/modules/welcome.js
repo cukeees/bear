@@ -1,21 +1,45 @@
 // Welcome + goodbye messages, auto roles, verification button with a captcha, sticky roles (given back when someone rejoins).
 import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, AttachmentBuilder } from 'discord.js';
 import { B } from '../bear.js';
-import { db, settings, update } from '../db.js';
-import { embed, ok, fail, fill, COLOR, say, ts, giveable } from '../util.js';
+import { db, settings, update, DEFAULTS } from '../db.js';
+import { embed, ok, fail, fill, COLOR, say, ts, giveable, pick } from '../util.js';
 import { stat } from './logging.js';
 import { log } from '../log.js';
 import { code, picture } from '../captcha.js';
+import { doorCard, welcomeCard, goodbyeCard, levelCard, boostCard, birthdayCard, boxed, nameOf } from '../cards.js';
+import { add } from './economy.js';
 
+const HELLO = ['{user} just walked in. welcome to **{server}** 🧸', 'one fresh {user}, straight out of the oven 🍪', 'the door opens… it\'s {user}! welcome 🧸', 'everyone say hi to {user} ☕', '{user} joined the table. there\'s a cookie waiting for you 🍪'];
+const rush = new Map();
+function crowd(g) { const now = Date.now(), l = (rush.get(g) || []).filter(t => now - t < 60e3); l.push(now); rush.set(g, l); return l.length > 6; }
+const hiRow = (id, w = 0, c = 0) => new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`hi:w:${id}`).setEmoji('👋').setLabel(w ? `say hi · ${w}` : 'say hi').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId(`hi:c:${id}`).setEmoji('🍪').setLabel(c ? `give a cookie · ${c}` : 'give a cookie').setStyle(ButtonStyle.Secondary)).toJSON();
 async function greet(member, kind) {
   const s = settings(member.guild), w = s[kind]; if (!w.enabled || !w.channel) return;
   const ch = member.guild.channels.cache.get(w.channel); if (!ch?.isTextBased()) return;
-  const text = fill(w.message, member);
+  let text = fill(w.message, member); const g = member.guild;
+  if (w.image && w.embed !== false && !crowd(g.id)) { // the moving picture. In a rush (or a raid) only the text
+    const name = nameOf(member.user, member), hi = kind === 'welcome', file = await (hi ? welcomeCard(member.user, name, { server: g.name, count: g.memberCount, guild: g.id }) : goodbyeCard(member.user, name));
+    if (hi && w.message === DEFAULTS.welcome.message) text = fill(pick(HELLO), member); const big = hi && g.memberCount % 25 === 0;
+    if (file && await ch.send(boxed(text, file, { users: hi ? [member.id] : [], accent: hi ? COLOR.pink : COLOR.brown, small: big ? `🎉 that makes ${g.memberCount} of us!` : null, rows: hi ? [hiRow(member.id)] : [] })).then(() => true, e => { log.warn('[welcome]', e.message); return false; })) return;
+  }
   if (kind === 'welcome' && w.embed) await ch.send({ content: `${member}`, embeds: [embed(text, { color: COLOR.pink, thumb: member.user.displayAvatarURL({ size: 256 }), title: `welcome to ${member.guild.name}` })], allowedMentions: { users: [member.id] } }).catch(() => { });
   else await ch.send({ content: text, allowedMentions: { users: kind === 'welcome' ? [member.id] : [] } }).catch(() => { });
 }
 
+// a thank-you when someone starts to boost
+async function boosted(m) {
+  const g = m.guild, s = settings(g), b = s.boosts; if (!b.enabled) return; const ch = g.channels.cache.get(b.channel || g.systemChannelId || s.welcome.channel); if (!ch?.isTextBased()) return;
+  const file = await boostCard(m.user, nameOf(m.user, m), g.premiumSubscriptionCount); await ch.send(boxed(fill(b.message, m), file, { users: [m.id] })).catch(() => { });
+}
+
 export function register() {
+  B.on('guildMemberUpdate', async (a, b) => { if (!a.partial && !a.premiumSince && b.premiumSince) await boosted(b); });
+  B.button('hi', async (i, what, id) => { // say hi / give a cookie, once each
+    if (i.user.id === id) return say(i, 'That\'s you! The others can say hi to you here.', { ephemeral: true });
+    const key = `hi:${i.guild.id}`, all = db.kvGet(key, []); let e = all.find(x => x.m === i.message.id); if (!e) { e = { m: i.message.id, w: [], c: [] }; all.push(e); if (all.length > 60) all.shift(); }
+    const l = what === 'c' ? e.c : e.w; if (l.includes(i.user.id)) return say(i, what === 'c' ? 'You already gave them a cookie.' : 'You already said hi.', { ephemeral: true });
+    l.push(i.user.id); db.kvSet(key, all); if (what === 'c' && settings(i.guild).economy.enabled) add(i.guild.id, id, 10); return i.update({ components: [hiRow(id, e.w.length, e.c.length)] });
+  });
   B.on('guildMemberAdd', async m => {
     const s = settings(m.guild);
     const roles = (m.user.bot ? s.botRoles : s.autoroles).filter(r => m.guild.roles.cache.has(r));
@@ -39,7 +63,7 @@ export function register() {
       .addStringOption(o => o.setName('message').setDescription('Use {username} {server} {count}').setMaxLength(1500)))
     .addSubcommand(s => s.setName('dm').setDescription('Also DM new members').addStringOption(o => o.setName('message').setDescription('Empty = turn off').setMaxLength(1500)))
     .addSubcommand(s => s.setName('off').setDescription('Turn welcome or goodbye off').addStringOption(o => o.setName('which').setDescription('Which').setRequired(true).addChoices({ name: 'welcome', value: 'welcome' }, { name: 'goodbye', value: 'goodbye' })))
-    .addSubcommand(s => s.setName('test').setDescription('Show the welcome message with you as the new member')), async i => {
+    .addSubcommand(s => s.setName('test').setDescription('See a card with your own picture on it').addStringOption(o => o.setName('card').setDescription('Which one').addChoices({ name: 'welcome: latte', value: 'latte' }, { name: 'welcome: café', value: 'cafe' }, { name: 'welcome: record', value: 'record' }, { name: 'goodbye', value: 'goodbye' }, { name: 'level up', value: 'level' }, { name: 'boost', value: 'boost' }, { name: 'birthday', value: 'birthday' }))), async i => {
     const sub = i.options.getSubcommand();
     if (sub === 'set' || sub === 'goodbye') {
       const k = sub === 'set' ? 'welcome' : 'goodbye';
@@ -48,7 +72,9 @@ export function register() {
     }
     if (sub === 'dm') { const m = i.options.getString('message'); update(i.guild, s => { s.welcome.dm = !!m; s.welcome.dmMessage = m || ''; }); return ok(i, m ? 'New members get a DM too.' : 'Welcome DMs are off.'); }
     if (sub === 'off') { update(i.guild, s => { s[i.options.getString('which')].enabled = false; }); return ok(i, `${i.options.getString('which')} is off.`); }
-    await greet(i.member, 'welcome'); ok(i, settings(i.guild).welcome.enabled ? 'Sent a test welcome.' : 'Welcome is off: use `/welcome set` first.', { ephemeral: true });
+    await i.deferReply({ flags: 64 }); const k = i.options.getString('card') || 'any', s = settings(i.guild), n = nameOf(i.user, i.member), g = i.guild;
+    const file = await (k === 'goodbye' ? goodbyeCard(i.user, n) : k === 'level' ? levelCard(i.user, n, 15) : k === 'boost' ? boostCard(i.user, n, g.premiumSubscriptionCount || 1) : k === 'birthday' ? birthdayCard(i.user, n) : welcomeCard(i.user, n, { server: g.name, count: g.memberCount, guild: g.id, style: k }));
+    const w = k === 'goodbye' ? s.goodbye : s.welcome, on = w.enabled && w.channel; return i.editReply(boxed(['level', 'boost', 'birthday'].includes(k) ? 'This is how it looks.' : on ? `This is how it looks in <#${w.channel}>.` : `This is how it looks. It's off right now: \`/welcome ${k === 'goodbye' ? 'goodbye' : 'set'}\` turns it on.`, file, { small: 'Only you can see this.' }));
   });
 
   B.slash(new S().setName('autorole').setDescription('Roles everyone gets when they join').setDefaultMemberPermissions(P.ManageRoles)
@@ -141,4 +167,7 @@ async function welcomeIn(i) {
   if (here) return i.editReply({ content: '', embeds: [embed(text, { color: bad ? COLOR.bad : COLOR.ok })], components: [], attachments: [] });
   return say(i, text, { ephemeral: true, color: bad ? COLOR.bad : COLOR.ok });
 }
-export const postVerify = (ch, text) => ch.send({ embeds: [embed(text || 'press the button below to get access to the server 🧸', { title: '✅ verify', color: COLOR.pink })], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('verify').setLabel('verify').setEmoji('🧸').setStyle(ButtonStyle.Success))] });
+export async function postVerify(ch, text) {
+  const words = text || 'press the button below to get access to the server 🧸', row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('verify').setLabel('verify').setEmoji('🧸').setStyle(ButtonStyle.Success)), file = await doorCard(ch.guild.name);
+  return ch.send(file ? boxed(`### ✅ verify\n${words}`, file, { rows: [row.toJSON()] }) : { embeds: [embed(words, { title: '✅ verify', color: COLOR.pink })], components: [row] });
+}

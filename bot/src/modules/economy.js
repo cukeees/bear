@@ -6,7 +6,7 @@ import { embed, ok, fail, say, num, rand, pick, dur, COLOR, giveable } from '../
 import { startBlackjack } from './games.js';
 
 const acct = (g, u) => { db.run('INSERT OR IGNORE INTO econ (guild, user) VALUES (?, ?)', g, u); return db.get('SELECT * FROM econ WHERE guild = ? AND user = ?', g, u); };
-const add = (g, u, wallet = 0, bank = 0) => { acct(g, u); db.run('UPDATE econ SET wallet = wallet + ?, bank = bank + ? WHERE guild = ? AND user = ?', wallet, bank, g, u); };
+export const add = (g, u, wallet = 0, bank = 0) => { acct(g, u); db.run('UPDATE econ SET wallet = wallet + ?, bank = bank + ? WHERE guild = ? AND user = ?', wallet, bank, g, u); };
 const JOBS = ['baked a tray of cookies', 'fixed a bug in Brew', 'walked a neighbour\'s cat', 'DJ\'d a party', 'timed lyrics for an album', 'sold handmade bracelets', 'moderated a chaotic server', 'streamed for 3 hours', 'carried someone in ranked', 'wrote a poem for a stranger', 'cleaned the bear\'s room'];
 const amount = (v, have) => v === 'all' ? have : v === 'half' ? Math.floor(have / 2) : Math.floor(Number(String(v).replace(/[,_k]/gi, m => m.toLowerCase() === 'k' ? '000' : '')));
 

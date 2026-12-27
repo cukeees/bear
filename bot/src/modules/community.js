@@ -1,4 +1,5 @@
 // Community: giveaways, suggestions, starboard, reminders, birthdays, scheduled messages.
+import { birthdayCard, boxed, nameOf } from '../cards.js';
 import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import crypto from 'node:crypto';
 import { B } from '../bear.js';
@@ -188,7 +189,8 @@ export function register() {
         if (done[b.user] === today) continue; done[b.user] = today;
         const m = await g.members.fetch(b.user).catch(() => null); if (!m) continue;
         if (s.role) await m.roles.add(s.role).catch(() => { });
-        await g.channels.cache.get(s.channel)?.send({ content: `🎂 happy birthday ${m}! 🧸🍪`, allowedMentions: { users: [m.id] } }).catch(() => { });
+        const file = s.image ? await birthdayCard(m.user, nameOf(m.user, m)) : null, ch = g.channels.cache.get(s.channel), text = `🎂 happy birthday ${m}! 🧸🍪`;
+        await ch?.send(file ? boxed(text, file, { users: [m.id] }) : { content: text, allowedMentions: { users: [m.id] } }).catch(() => { });
       }
       db.kvSet(doneKey, done);
     }

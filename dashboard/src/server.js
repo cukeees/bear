@@ -47,6 +47,7 @@ export default {
     try {
       if (p === '/' || p === '/pair') return page(p, url);
       if (ASSETS[p]) return new Response(ASSETS[p][1], { headers: { 'content-type': ASSETS[p][0], 'cache-control': url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : 'no-cache', 'x-content-type-options': 'nosniff' } });
+      if (IMAGES[p]) return new Response(Uint8Array.from(atob(IMAGES[p]), c => c.charCodeAt(0)), { headers: { 'content-type': p.endsWith('.gif') ? 'image/gif' : 'image/png', 'cache-control': url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : 'public, max-age=86400', 'x-content-type-options': 'nosniff' } });
       if (p === '/favicon.ico') return new Response(null, { status: 204 });
       if (p === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain' } });
 
