@@ -88,9 +88,9 @@ c4=lambda k:[0,1,2,1][k%4]
 def bnc(k): d=[0,-3,-6,-7,-5,-2][k]; return ck('joy','big',cy=18+d,sq=[2.5,0,-1,-.5,-.5,0][k],legs=((0,min(0,d+1)),(0,min(0,d+1))),arms=((-3,[4,0,-5,-6,-3,2][k]),(3,[4,0,-5,-6,-3,2][k])))
 a('bounce',bnc,6,[80,60,60,80,60,60])
 def run(k):
-    t=k*math.pi/4; q=ck('wide','scream','sad',cx=21,cy=15+abs(math.sin(t))*-2,r=12,ang=.1*math.sin(t),legs=((round(6*math.cos(t)),-round(4*max(0,math.sin(t)))),(round(-6*math.cos(t)),-round(4*max(0,-math.sin(t))))),arms=((-3,-8+k%2*2),(3,-6-k%2*2)),ch=False)
+    t=k*math.pi/4; q=ck('wide','scream','sad',cx=21,cy=19+abs(math.sin(t))*-4,r=12,ang=t,legs=((round(6*math.cos(t)),-round(4*max(0,math.sin(t)))),(round(-6*math.cos(t)),-round(4*max(0,-math.sin(t))))),arms=((-3,-8+k%2*2),(3,-6-k%2*2)),ch=False)
     for x,y in((6-k%4,34),(2+k%3,37),(5-k%3,30)): q.art(x,y,['ll'])
-    return add(q,it(SW,35,2+k))
+    return add(lean(q,4),it(SW,35,2+k))
 a('run',run,8,55)
 a('dance',lambda k: lean(add(ck('joy','big' if k%4<2 else 'cat',cy=17.5+k%2,arms=((-3,-7 if k<4 else 4),(3,4 if k<4 else -7)),legs=((0,-2 if k in(1,2) else 0),(0,-2 if k in(5,6) else 0))),it(NOTE,0,8-k%4*2) if k<4 else it(NOTE2,34,8-k%4*2)),[-2,-3,-2,0,2,3,2,0][k]),8,85)
 def roll(k):
@@ -126,7 +126,7 @@ def crumble(k):
                     if q.g[y,x]!='': z.put(x+dx,min(39,y+dy),q.g[y,x])
     return z
 a('crumble',crumble,8,[500,250,90,90,90,90,90,600])
-a('wave',lambda k: ck('joy','big',arms=((-3,4),(2+c4(k),-9+k%2))),4,110)
+a('wave',lambda k: add(lean(ck('joy','big',ang=.12*[0,1,0,-1][k%4]),[0,4,0,-4][k%4]),it(['w.w.w','w.w..','www.w','w.w.w','w.w.w'],33,1+k%2)),4,130)
 def csob(k):
     q=ck('closedsad','scream','sad',cy=18+k%2,ch=False,arms=((2,-3),(-2,-3)))
     for i in range(4):
@@ -168,12 +168,12 @@ a('jar_peek',cjar,8,[500,150,70,70,350,350,400,70])
 a('wobble',lambda k: stackd([(0,0,0),(0,1,2),(0,2,4),(0,1,2),(0,0,0),(0,-1,-2),(0,-2,-4),(0,-1,-2)][k],('gt','wide','joy') if k in(2,6) else ('bead','bead','joy')),8,100)
 def clol(k): 
     an=math.sin(k*math.pi/2)*.25; q=disc(19.5,24-(k%2),13,ang=an); q.out(); face(q,19.5,24-(k%2),'gt','big'); z=G(); 
-    for s0,h_ in((-1,[24,30][k%2]),(1,[30,24][k%2])): limb(z,19.5+s0*12,26,19.5+s0*17,h_); z.art(round(19.5+s0*17)-1,h_-1,['www','www'])
+    for s0,h_ in((-1,[24,30][k%2]),(1,[30,24][k%2])): limb(z,19.5+s0*12,26,19.5+s0*17,h_); pass
     z.out(); return add(z.over(q),it(TEAR,2,12+k%2*2),it(TEAR,33,13-k%2*2))
 a('lol',clol,4,80)
 a('sparkle',lambda k: add(ck('shine','cat',cy=18,arms=((4,5),(-4,5))),*[it(SP if (k+i)%5==1 else SP2,x,y) for i,(x,y) in enumerate(((1,3),(33,2),(34,24),(0,25),(17,0))) if (k+i)%5<3]),5,120)
 def skate(k):
-    d=[0,0,-5,-9,-9,-5,0,0][k]; an=[0,0,0,.0,0,0,0,0][k]; q=ck('halfl','smirk',cx=19.5,cy=14+d*.8+0,r=11,legs=((-3,-4+d),(3,-4+d)),arms=((-4,-2),(4,-2)))
+    d=[0,0,-5,-9,-9,-5,0,0][k]; an=[0,0,0,.0,0,0,0,0][k]; q=ck('halfl','smirk',cx=19.5,cy=20+d*.9,r=10.6,legs=((-3,-4+d),(3,-4+d)),arms=((-4,-2),(4,-2)))
     b=shape(['p'*26,'.'+'P'*24+'.'],7,34+d); [b.over(shape(['ww','ww'],x,36+d)) for x in(10,27)]; [q.put(3+((k*7+j*9)%34),39,'l') for j in range(4)]
     return add(q,b)
 a('skate',skate,8,75)

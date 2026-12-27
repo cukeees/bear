@@ -31,17 +31,11 @@ def face(q,cx,cy,e='bead',m='cat',b=None,er=None,ch=True,ex=0,ey=0):
     if b: 
         for s,x in((-1,11),(1,25)): q.art(x+dx+ex,12+dy+ey,[r.replace('d','B') for r in B_[b]],s>0)
     return q
-def limb(z,x0,y0,x1,y1,c='n3'):
-    for k in range(24): t=k/23; X,Y=round(x0+(x1-x0)*t),round(y0+(y1-y0)*t); z.put(X,Y,c); z.put(X+1,Y,c)
+def limb(*a,**k): pass    # no sticks for arms and legs: he wants plain cookies
 def ck(e='bead',m='cat',b=None,cx=19.5,cy=17.5,r=13,pal='cookie',ang=0,sq=0,bites=(),legs=((0,0),(0,0)),arms=((-3,4),(3,4)),er=None,ch=True,ex=0,ey=0,chips=True,gap=0,top=None):
-    z=G(); gy=36
-    if legs:
-        for s,(lx,ly) in zip((-1,1),legs):
-            x0=cx+s*5; limb(z,x0,cy+r-sq-2,x0+lx,gy+ly); X=round(x0+lx); z.art(X-(2 if s<0 else 0),round(gy+ly)+1,['pppp','PPPP'])
-    if arms:
-        for s,(ax,ay) in zip((-1,1),arms):
-            if (ax,ay)==(None,None): continue
-            x0=cx+s*(r+sq-1); limb(z,x0,cy+2,x0+ax,cy+2+ay); X,Y=round(x0+ax),round(cy+2+ay); z.art(X-1,Y-1,['ww.','www','wwl'])
+    z=G()
+    if legs and pal!='x':     # was standing on legs: now simply a bigger cookie around the same face
+        k=min(1.24,16.2/r); r=r*k; bites=tuple((x*k,y*k,w*k) for x,y,w in bites); cy=max(cy,r+1.2-max(0,sq)) if cy>10 else cy
     z.out(); q=disc(cx,cy,r,pal,ang,sq,bites,chips); q.out(); face(q,cx,cy,e,m,b,er,ch,ex,ey); 
     if top: q.over(top)
     return z.over(q)

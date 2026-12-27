@@ -139,21 +139,26 @@ def cookie(cx=39.5,cy=36,r=25,e='open',er=None,m='cat',ang=0,sq=0,bites=(),ex=0,
         for s in(-1,1): q.art(round(fx+s*16-2.5),round(fy0+4),['.ccc.','ccccc','.ccc.'])
     return z.over(q)
 _f=None
-def text(z,s,y,c='w',edge_='o',cx=40,size=1,x=None):
-    from fontTools.ttLib import TTFont
-    from PIL import ImageFont,ImageDraw
-    f=ImageFont.truetype('/home/claude/cards/f/node_modules/galmuri/dist/Galmuri11-Bold.ttf',12); w=round(f.getlength(s)); im=Image.new('1',(w+4,18)); ImageDraw.Draw(im).text((1,1),s,font=f,fill=1); a=np.array(im).repeat(size,0).repeat(size,1); q=L(); h,wd=a.shape; x0=round(cx-w*size/2) if x is None else x
-    for j in range(h):
-        for i in range(wd):
-            if a[j,i]: q.px(x0+i-size,y+j,c)
-    q.out(edge_,True); return z.over(q)
+def text(z,s,y,c='w',edge_='o',cx=40,size=1,x=None): z.words=getattr(z,'words',[])+[(s,y,c,cx,size)]; return z   # written at the very end, sharp
 HEART=['..rrr...rrr..','.rrrrr.rrrrr.','rrcccrrrrrrrr','rrcwcrrrrrrrr','rrccrrrrrrrrr','rrrrrrrrrrrtt','.rrrrrrrrrtt.','..rrrrrrrtt..','...rrrrrtt...','....rrrtt....','.....rtt.....','......t......']
 def heart(z,x,y,s=1):
     q=L(); q.art(x,y,[r.replace('t','T') for r in HEART] if s else ['.rr.rr.','rcrrrrr','rrrrrrr','.rrrrT.','..rrT..','...T...'],{'r':'r','c':'h4','w':'w','T':'t1'}); return z.over(q.out())
 NOTE=['...hhhhhh','...hhhhhh','...h....h','...h....h','...h....h','.hhh..hhh','hhhh.hhhh','.hh...hh.']
 def note(z,x,y,c='h3',one=False):
     q=L(); q.art(x,y,['..hh.','..hhh','..h.h','..h..','hhh..','hhh..','.h...'] if one else NOTE,{'h':c}); return z.over(q.out())
+def finish(f):
+    """every point 2 × 2, a white edge, and thick round letters on top"""
+    from PIL import ImageFont,ImageDraw
+    z=L(); z.a=f.a[::2,::2].repeat(2,0).repeat(2,1); im=Image.fromarray(edge(z).a.astype(np.uint8),'RGBA').resize((320,320),0); W=getattr(f,'words',[])
+    if W:
+        up=4; m=Image.new('RGBA',(320*up,320*up)); d=ImageDraw.Draw(m)
+        for s,y,c,cx,size in W:
+            px=58 if size==1 else 104; F=ImageFont.truetype(FONT,px*up); w=d.textlength(s,font=F)/up; x=max(w/2+14,min(320-w/2-14,cx*4)); Y=max(px*.42+12,min(320-px*.5-6,y*4+px*.62)); col=hx(C[c]) if c in C else hx(c)
+            d.text((x*up,Y*up),s,font=F,anchor='mm',fill='white',stroke_width=15*up,stroke_fill='white'); d.text((x*up,Y*up),s,font=F,anchor='mm',fill=col,stroke_width=9*up,stroke_fill=hx(C['o']))
+        im.alpha_composite(m.resize((320,320),Image.LANCZOS))
+    a=np.array(im); a[...,3]=np.where(a[...,3]>127,255,0); return Image.fromarray(a,'RGBA')
+FONT='/home/claude/bear/bot/assets/cards/Fredoka_700Bold.ttf'
 def save(name,frames,ms):
-    ims=[Image.fromarray(edge(f).a.astype(np.uint8),'RGBA').resize((320,320),0) for f in frames]; ms=ms if isinstance(ms,list) else [ms]*len(ims)
-    if len(ims)==1: ims[0].save(f'/home/claude/cards/st/{name}.png'); return
-    ims[0].save(f'/home/claude/cards/st/{name}.png',save_all=True,append_images=ims[1:],duration=ms,loop=0,disposal=1,blend=0)
+    ims=[finish(f) for f in frames]; ms=ms if isinstance(ms,list) else [ms]*len(ims); p=f'/home/claude/cards/st/{name}.png'; q=Image.new('RGBA',(320,320*len(ims))); [q.paste(i,(0,320*k)) for k,i in enumerate(ims)]
+    pal=q.quantize(255,method=Image.Quantize.FASTOCTREE,dither=0).convert('RGBA'); ims=[pal.crop((0,320*k,320,320*k+320)) for k in range(len(ims))]
+    ims[0].save(p,save_all=True,append_images=ims[1:],duration=ms,loop=0,disposal=1,blend=0); np.save(f'/home/claude/cards/st/_{name}.npy',np.array([np.array(i.resize((160,160),Image.BOX)) for i in ims]))

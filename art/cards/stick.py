@@ -1,4 +1,6 @@
 from big import *
+from pixbear import bear,arm,cookie,heart,note
+import big, pixbear
 S=lambda t: math.sin(t*math.pi*2); D={}
 def st(name,ms=80): 
     def w(fn): D[name]=(fn,ms); return fn
@@ -32,7 +34,7 @@ def love(n=10):
 def sip(n=12):
     F=[]
     for k in range(n):
-        u=[0,0,0,1,2,3,3,3,2,1,0,0][k]; z=bear(hy=[0,0,0,0,-.6,-1,-1,-1,-.6,0,.6,.6][k],e=['open','open','half','shut','shut','shut','shut','shut','shut','happy','happy','happy'][k],m='smile' if u<2 else None,ears=(u*.3,u*.3)); y=68-u*3.2; mug(z,38,round(y),None); z.over(arm(20,76,29,y+2,15,72)); z.over(arm(59,76,50,y+2,64,72))
+        u=[0,0,0,1,2,3,3,3,2,1,0,0][k]; z=bear(hy=[0,0,0,0,-.6,-1,-1,-1,-.6,0,.6,.6][k],e=['open','open','half','shut','shut','shut','shut','shut','shut','happy','happy','happy'][k],m='smile' if u<2 else None,ears=(u*.3,u*.3)); y=62-u*2.4; z.over(pixbear.up(pixbear._pr(pixbear.MUG,15,round(y/2)-1))); z.over(arm(20,76,25,y+8,15,72)); z.over(arm(59,76,56,y+8,64,72))
         if k>9: text(z,'ahh',1,'w',cx=68)
         F.append(z)
     return F
@@ -70,7 +72,7 @@ def night(n=12):
     F=[]
     for k in range(n):
         b=(1-math.cos(k/12*2*math.pi))/2; z=L(); q=L(); q.el(40,49,30,30,'y2'); q.el(39,48,29,29,'y'); q.el(37,45,26,25,'fff1c2',clip=(XX+YY)%2==0); q.a[(XX-44)**2+(YY-32)**2<=25.5**2]=0; q.out(); z.over(q)
-        c=cookie(46,38-b*.8,19,'shut',m='tiny' if b<.5 else 'o',sq=b*1.1,ang=.3); z.over(c); 
+        c=cookie(46,46-b*.8,20,'shut',m='tiny' if b<.5 else 'o',sq=b*1.1,ang=.3); z.over(c); 
         w=L(); w.line([(29,27-b),(38,14-b),(52,11),(61,22+b*2)],1,'h2'); 
         for j in range(12): t=j/11; w.el(46-13*(1-t)+t*0+0,24-b-t*13,12*(1-t)+2.4,2,('h3','h4')[j//3%2])
         w.line([(47,12-b),(56,13-b*.5),(62,20+b*2)],2,'h3'); w.out(); w.el(63,24+b*2,3.4,3.4,'w'); w.el(47,25.5-b,15.5,2.8,'w'); w.out(); z.over(w)
@@ -96,7 +98,7 @@ def conf(z,t,n=22,seed=4):
 def gg(n=12):
     F=[]
     for k in range(n):
-        h=[0,0,5,9,11,9,5,0,0,0,0,0][k]; sq=[1,3,-1.4,-1,-.5,-1,-1.4,3,1.6,0,-.6,0][k]; q=L(); conf(q,k); z=L().over(q); z.over(cookie(39.5,33-h+max(0,sq),21,'happy' if h else 'open',m='big',sq=sq,ang=h*.02,legs=((-h*.4,-h*.8),(h*.4,-h*.8)),arms=((-6,-14-h*.3),(6,-14-h*.3)) if k<9 else ((-6,-12+(k%2)*3),(6,-9-(k%2)*3)))); text(z,'gg',48,'y',size=2,edge_='o'); F.append(z)
+        h=[0,0,5,9,11,9,5,0,0,0,0,0][k]; sq=[1,3,-1.4,-1,-.5,-1,-1.4,3,1.6,0,-.6,0][k]; q=L(); conf(q,k); z=L().over(q); z.over(cookie(39.5,32-h+max(0,sq),27,'happy' if h else 'open',m='big',sq=sq,ang=h*.02)); text(z,'gg',48,'y',size=2,edge_='o'); F.append(z)
     return F
 @st('bath',110)
 def bath(n=12):
@@ -113,9 +115,9 @@ def bath(n=12):
     return F
 @st('ow',[500,120,60,60,60,90,90,90,90,90,700])
 def ow(n=11):
-    F=[]; A=[(14,-17,8),(23,-8,8),(4,-24,6)]
+    F=[]; A=[(19,-22,11),(29,-10,10),(5,-30,8)]
     for k in range(n):
-        b=k>=3; z=cookie(39.5+[0,0,0,-2,2,-1,1,0,0,0,0][k],41,24,'open' if k<2 else 'wide' if k<8 else 'sad',m='smile' if k<2 else 'o' if k<8 else 'wob',bites=A if b else (),ey=0,ex=-1 if b else 0,legs=((0,0),(0,0)),arms=((-5,5),(5,5)) if k<3 else ((-5,-6),(5,-4)))
+        b=k>=3; z=cookie(39.5+[0,0,0,-2,2,-1,1,0,0,0,0][k],45,30,'open' if k<2 else 'wide' if k<8 else 'sad',m='smile' if k<2 else 'o' if k<8 else 'wob',bites=A if b else (),ey=0,ex=-1 if b else 0)
         if b and k<9:
             for i in range(8): t=k-3; z.rect(60+math.cos(i)*(3+t*2.6),18+math.sin(i*1.7)*(3+t*2)+t*t*.7,3-(i%2),2,('k3','b','k2')[i%3])
         if k>2: text(z,'ow!' if k<9 else ':(',0,'r',cx=64)
@@ -125,8 +127,7 @@ def ow(n=11):
 def hug(n=10):
     F=[]
     for k in range(n):
-        a=S(k/10); q_=abs(a); z=bear(hx_=-9+a,hy=2,tilt=4+a*1.5,sq=q_*.4,e='happy',m='smile',phones=False,bx=-9); c=cookie(55-a,48+q_*.5,17,'happy',m='cat',ang=.1*a-.2,sq=-q_*.7,legs=((0,0),(0,0))); z.over(c); z.over(arm(40,74,62-a*.6,62,52,74,w=3.8)); 
-        q=L(); q.el(41,56,3.4,3.4,'w'); q.el(41.5,56.6,2.2,2.2,'cr2'); z.over(q.out())
+        a=S(k/10); q_=abs(a); z=bear(hx_=-9+a,hy=2,tilt=4+a*1.5,sq=q_*.4,e='happy',m='smile',phones=False,bx=-9); c=cookie(56-a,52+q_*.5,21,'happy',m='cat',ang=.1*a-.2,sq=-q_*.7); z.over(c); z.over(arm(40,74,62-a*.6,62,52,74,w=3.8)); 
         for i,(x,o) in enumerate(((58,0),(68,4),(50,7))): t=(k+o)%10; t<8 and heart(z,round(x+S(t/8)*2),round(24-t*2.8),0)
         F.append(z)
     return F
@@ -154,21 +155,19 @@ def party(n=12):
 def nope(n=10):
     F=[]
     for k in range(n):
-        a=S(k/5); z=cookie(39.5+a*2,41,24,'half',m='flat',ex=a*7,legs=((0,0),(0,0)),arms=((-2,9),(2,9)),ang=a*.12); text(z,'nope',1,'cr',cx=40+a*2); F.append(z)
+        a=S(k/5); z=cookie(39.5+a*2,46,30,'half',m='flat',ex=a*8,ang=a*.12); text(z,'nope',1,'cr',cx=40+a*2); F.append(z)
     return F
 @st('pls',110)
 def pls(n=10):
     F=[]
     for k in range(n):
-        a=S(k/10); z=bear(hy=2+abs(a)*.6,tilt=a*1.5,e=None,m='tiny',ears=(3,3),front=((24,74,34,67+a*.6,26,76),(55,74,45,67+a*.6,53,76)))
-        for s in(-1,1):
-            x,y=39.5+s*15+a*.4,40+abs(a)*.6; q=L(); q.el(x,y,7,7.6,'n'); q.el(x,y+2.6,5,4,'5a2f3c'); q.el(x-2,y-2.8+(k%2)*.5,2.4,2.6,'w'); q.el(x+2.4,y+2.6,1.4+(k%4>1)*.5,1.4,'w'); q.px(x+2,y-3,'h4'); z.over(q)
+        a=S(k/10); z=bear(hy=2+abs(a)*.6,tilt=a*1.5,e='big',m='tiny',b='sad',ears=(3,3),front=((24,74,34,67+a*.6,26,76),(55,74,45,67+a*.6,53,76)))
         for i,(x,y) in enumerate(((4,12),(73,20),(8,58))): r=(k+i*3)%8; r<5 and z.art(x-2,y-2,['..y..','..y..','yywyy','..y..','..y..'] if r in(1,2,3) else ['.....','..y..','.yyy.','..y..','.....'])
         text(z,'pls',0,'h3',cx=68); F.append(z)
     return F
 if __name__=='__main__':
     names=sys.argv[1:] or list(D)
-    for n in names: f,ms=D[n]; fr=f(); save(n,fr,ms); np.save(f'/home/claude/cards/st/_{n}.npy',np.array([edge(x).a for x in fr]))
+    for n in names: f,ms=D[n]; fr=f(); save(n,fr,ms)
     P=[n for n in D if __import__('os').path.exists(f'/home/claude/cards/st/_{n}.npy')]; cols=4; W=Image.new('RGBA',(cols*3*164,((len(P)+cols-1)//cols)*170),(49,51,56,255))
     for i,n in enumerate(P):
         a=np.load(f'/home/claude/cards/st/_{n}.npy')

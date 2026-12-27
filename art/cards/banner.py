@@ -55,8 +55,8 @@ def scene(t,sign='brew music',lit=True,name=True,inside=True):
         w=4+(y-60)*.3
         for x in range(round(27.5-w),round(27.5+w)+1):
             if 0<=x<BW and (x+y)%2==0 and not 25<=x<=30: v=c.a[y,x]; c.a[y,x]=np.minimum(255,v+[36,28,10])
-    o=Cv(BW,BH); o.rect(196,100,40,3,'b9774c'); o.rect(196,90,40,3,'b9774c'); o.rect(200,92,2,22,'5b3028'); o.rect(230,92,2,22,'5b3028'); o.outline(); 
-    ck1=ck('joy' if t%8<4 else 'rest','sing' if t%8<4 else 'cat',cy=20.5+[0,1,1,0][t%4],r=9.5,legs=((0,-6),(0,-6)),arms=((-2,3),(2,3))); ck2=ck('joy','cat',cy=21.5+[1,0,0,1][t%4],r=8.5,pal='dough',legs=((0,-6),(0,-6)),arms=((-2,3),(2,3))); c.over(o); c.spr(ck1,186,72); c.spr(ck2,205,72)
+    o=Cv(BW,BH); o.rect(190,99,48,5,'b9774c'); o.rect(194,104,3,10,'5b3028'); o.rect(231,104,3,10,'5b3028'); o.outline(); 
+    ck1=ck('joy' if t%8<4 else 'rest','sing' if t%8<4 else 'cat',cy=20.5+[0,1,1,0][t%4],r=9.5,legs=((0,-6),(0,-6)),arms=((-2,3),(2,3))); ck2=ck('joy','cat',cy=21.5+[1,0,0,1][t%4],r=8.5,pal='dough',legs=((0,-6),(0,-6)),arms=((-2,3),(2,3))); c.spr(ck1,184,69); c.spr(ck2,205,70); c.over(o)
     # snow
     random.seed(21)
     for i in range(64):

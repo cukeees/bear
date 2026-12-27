@@ -24,9 +24,9 @@ def eyes(q,k,x,y,flip):
     R=EY[k]; w=len(R[0]); q.art(round(x)-w//2,round(y)-len(R)//2,R,flip)
 PAWS={0:['.111.','11112','11112','1.1.2','.222.'],1:['.1.1.1.','1111111','111I112','1III112','11II122','.11122.'],2:['..11..','.1111.','111112','111112','.1122.']}
 def clear(x,y):
-    """a raised paw goes beside the ear, a low one under the ear cup: never on the cup"""
-    if 9<x<30: return y
-    return 8+(y-12)*.5 if y<24 else max(y,31.5)
+    """short little arms: a paw at the side stays just under the ear cup and only moves a bit"""
+    if 9<x<30: return max(y,24)
+    return 30+max(0,min(24,y)-8)*.12 if y<24 else max(y,32)
 def cups(q):
     """the ear cups come last, so nothing makes them look smaller"""
     for c in getattr(q,'_cups',()): q.over(c)

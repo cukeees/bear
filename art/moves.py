@@ -113,8 +113,8 @@ for k in range(16):
     s_=[0,1,2,2.5,2,1,0,-1,-2,-2.5,-2,-1,0,0,0,0][k]
     if k<12: q=rig(hx=s_,tilt=s_*.8,tf=-s_,fx=s_*.25,e='open' if k not in(5,6) else 'wide',m='tongue' if k<6 else 'grit',b='mad',bx=s_*.6,hy=k%2*.6); q.over(pr(PAD,13+s_,33+(k%2)-abs(s_)*.3)); paw_(q,11+s_,35+k%2+s_*.4); paw_(q,29+s_,35+(k+1)%2-s_*.4); ms=70
     else:
-        u=[2,-4,-2,-3][k-12]; q=rig(hy=u if u>0 else u+2,sq=[3,-3,0,-1][k-12],e='star',m='scream' if k>12 else 'grit',ear=(-1,-1) if k>12 else (1,1),front=() if k==12 else (L(5,13,0,3,28),R(34,13,0,36,28))); 
-        q.over(pr(PAD,13,33)) if k==12 else q.over(pr(PAD,26,4-(k%2))); ms=[90,80,200,300][k-12]
+        u=[2,-4,-2,-3][k-12]; q=rig(hy=u if u>0 else u+2,sq=[3,-3,0,-1][k-12],e='star',m='scream' if k>12 else 'grit',ear=(-1,-1) if k>12 else (1,1),front=()); 
+        (q.over(pr(PAD,13,33+(k%2))),paw_(q,11,35+k%2),paw_(q,29,35+k%2)); ms=[90,80,200,300][k-12]
     fr.append((ms,q))
 a('game',fr)
 # 12 sleep: slow breathing, head sinks, bubble pops, he startles and drops off again
