@@ -14,11 +14,11 @@ function draw(name, words, face) {
   return new Promise((yes, no) => { const w = new Worker(new URL('./pixel-worker.js', import.meta.url), { workerData: { name, words, face }, resourceLimits: { maxOldGenerationSizeMb: 128 } }), t = setTimeout(() => { w.terminate(); no(new Error('too slow')); }, 15e3); w.once('message', b => { clearTimeout(t); yes(Buffer.from(b)); w.terminate(); }); w.once('error', e => { clearTimeout(t); no(e); }); });
 }
 /** a moving picture as a file, or null (then the message goes out without one). One at a time, and never a long queue. */
-export async function card(name, user, words) {
+export async function card(name, user, words, other = null) {
   if (waiting >= 4) return null; waiting++;
   const job = line.then(async () => {
-    const url = user?.displayAvatarURL?.({ extension: 'png', forceStatic: true, size: 128 }), px = (url && await pixels(url, N).catch(() => null)) || NOBODY;
-    return new AttachmentBuilder(await draw(name, Object.fromEntries(Object.entries(words).map(([k, v]) => [k, v ? plain(v) : ''])), { n: N, px }), { name: name + '.gif', description: `${plain(words.name)}, drawn in pixels` });
+    const look = async u => { const url = u?.displayAvatarURL?.({ extension: 'png', forceStatic: true, size: 128 }); return (url && await pixels(url, N).catch(() => null)) || NOBODY; }, px = await look(user), px2 = other ? await look(other) : null;
+    return new AttachmentBuilder(await draw(name, Object.fromEntries(Object.entries(words).map(([k, v]) => [k, v ? plain(v) : ''])), { n: N, px, px2 }), { name: name + '.gif', description: `${plain(words.name || words.line, 'bear')}, drawn in pixels` });
   }).catch(e => { log.warn('[cards]', e.message); return null; }).finally(() => { waiting--; });
   line = job; return job;
 }
@@ -39,6 +39,8 @@ const SWEET = [[50, 'on top of the world'], [40, 'covered in honey'], [30, 'cher
 export const levelCard = (user, name, level, role) => card('level', user, { top: 'level', level: String(level), before: String(Math.max(0, level - 1)), name, line: role ? `new role: ${role}` : SWEET.find(x => level >= x[0])[1] });
 export const boostCard = (user, name, count) => card('boost', user, { top: 'extra sprinkles for', name, line: 'thanks for the boost!', line2: count ? `boost no. ${count}` : '' });
 export const rankCard = (user, name, r) => card('rank', user, { name, level: `level ${r.level}`, place: `#${r.place}`, xp: r.xp, bar: String(r.part) });
+/** two people: ship, hug, pat, boop, slap */
+export const pairCard = (what, a, b, na, nb, words = {}) => card('pair_' + what, a, { a: na, b: nb, ...words }, b);
 export const doorCard = shop => card('verify', null, { sign: shop, name: 'bear' });
 export const birthdayCard = (user, name) => card('birthday', user, { top: 'happy birthday', name });
 

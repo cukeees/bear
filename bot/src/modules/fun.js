@@ -3,7 +3,7 @@ import { SlashCommandBuilder as S, ActionRowBuilder, ButtonBuilder, ButtonStyle 
 import { B } from '../bear.js';
 import { db } from '../db.js';
 import { embed, say, fail, pick, rand, COLOR, cut } from '../util.js';
-import { card, cafe, boxed, nameOf } from '../cards.js';
+import { card, cafe, boxed, nameOf, pairCard } from '../cards.js';
 
 const BALL = ['yes 🧸', 'no.', 'absolutely', 'not a chance', 'ask again after a cookie', 'the bear says maybe', 'definitely', 'i wouldn\'t count on it', 'signs point to yes', 'very doubtful', 'without a doubt', 'my sources say no', 'outlook good', 'better not tell you now', 'it is certain', 'concentrate and ask again'];
 const JOKES = ['why did the bear dissolve in water? it was a polar bear.', 'what do you call a bear with no teeth? a gummy bear.', 'why don\'t cookies ever get lost? they always follow the crumbs.', 'my wifi went down for 5 minutes, so i had to talk to my family. they seem like nice people.', 'i told my computer i needed a break. it said: no problem, i\'ll go to sleep.', 'what\'s a bear\'s favourite drink? koka-koala.', 'why was the cookie sad? its mom was a wafer so long.', 'i\'m reading a book about anti-gravity. it\'s impossible to put down.', 'what did the ocean say to the beach? nothing, it just waved.', 'why do programmers prefer dark mode? because light attracts bugs.', 'i used to play piano by ear. now i use my hands.', 'what do you call a sleeping bull? a bulldozer.'];
@@ -53,14 +53,17 @@ export function register() {
     const o = i.options.getString('options').split(/[|,]/).map(x => x.trim()).filter(Boolean); o.length < 2 ? fail(i, 'Give at least 2 options.') : say(i, `🧸 i pick **${cut(pick(o), 200)}**`);
   });
   slash(new S().setName('rate').setDescription('Bear rates anything out of 10').addStringOption(o => o.setName('thing').setDescription('What').setRequired(true).setMaxLength(200)), i => say(i, `🧸 i rate **${i.options.getString('thing')}** a **${hash(i.options.getString('thing').toLowerCase()) % 11}/10**`));
-  slash(new S().setName('ship').setDescription('How well two people match').addUserOption(o => o.setName('a').setDescription('First').setRequired(true)).addUserOption(o => o.setName('b').setDescription('Second (default: you)')), i => {
-    const a = i.options.getUser('a'), b = i.options.getUser('b') || i.user, p = hash([a.id, b.id].sort().join()) % 101, f = Math.round(p / 10);
-    say(i, `💘 **${a.username}** × **${b.username}**\n${'💗'.repeat(f)}${'🤍'.repeat(10 - f)} **${p}%**\n${p > 85 ? 'soulmates.' : p > 60 ? 'cute together' : p > 35 ? 'could work' : 'just friends 🧸'}`);
+  const who = (i, k, u) => nameOf(u, i.options.getMember?.(k) || (u.id === i.user.id ? i.member : null));
+  slash(new S().setName('ship').setDescription('How well two people match').addUserOption(o => o.setName('a').setDescription('First').setRequired(true)).addUserOption(o => o.setName('b').setDescription('Second (default: you)')), async i => {
+    const a = i.options.getUser('a'), b = i.options.getUser('b') || i.user, p = hash([a.id, b.id].sort().join()) % 101, f = Math.round(p / 10), last = p > 85 ? 'soulmates.' : p > 60 ? 'cute together' : p > 35 ? 'could work' : 'just friends 🧸';
+    await i.deferReply(); const file = await pairCard(p >= 50 ? 'ship_good' : 'ship_bad', a, b, who(i, 'a', a), who(i, 'b', b), { pct: p + '%', bar: String(p / 100) });
+    return file ? i.editReply(boxed(`💘 **${a.username}** × **${b.username}** · ${last}`, file)) : say(i, `💘 **${a.username}** × **${b.username}**\n${'💗'.repeat(f)}${'🤍'.repeat(10 - f)} **${p}%**\n${last}`);
   });
   for (const [name, [verb, em]] of Object.entries(actions)) {
-    slash(new S().setName(name).setDescription(`${verb.replace(/s$/, '')} someone`).addUserOption(o => o.setName('user').setDescription('Who').setRequired(true)), i => {
+    slash(new S().setName(name).setDescription(`${verb.replace(/s$/, '')} someone`).addUserOption(o => o.setName('user').setDescription('Who').setRequired(true)), async i => {
       const u = i.options.getUser('user'); const k = `act:${name}:${u.id}`; const n = (db.kvGet(k, 0) || 0) + 1; db.kvSet(k, n);
-      say(i, `${em} ${i.user} ${verb} ${u}${u.id === i.client.user.id ? ' 🧸💗' : ''}\n-# ${u.username} has been ${verb.replace(/s$/, '')}${name === 'pat' ? 'ted' : name === 'slap' ? 'ped' : name === 'hug' ? 'ged' : 'ed'} ${n} time${n === 1 ? '' : 's'}`);
+      const text = `${em} ${i.user} ${verb} ${u}${u.id === i.client.user.id ? ' 🧸💗' : ''}\n-# ${u.username} has been ${verb.replace(/s$/, '')}${name === 'pat' ? 'ted' : name === 'slap' ? 'ped' : name === 'hug' ? 'ged' : 'ed'} ${n} time${n === 1 ? '' : 's'}`;
+      await i.deferReply(); const a = who(i, '', i.user), b = who(i, 'user', u), file = await pairCard(name, i.user, u, a, b, { line: `${cut(a, 16)} ${verb} ${cut(b, 16)}` }); return file ? i.editReply(boxed(text, file)) : say(i, text);
     });
   }
   slash(new S().setName('joke').setDescription('A bad joke'), i => say(i, `😹 ${pick(JOKES)}`));

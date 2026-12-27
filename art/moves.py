@@ -10,7 +10,7 @@ def pr(rows,x,y,fl=False):
 def px(q,pts,c):
     for x,y in pts: q.put(round(x),round(y),c)
     return q
-S1,S2=(12,37),(27,37)                 # shoulders
+S1,S2=(9.5,38),(29.5,38)                 # shoulders
 L=lambda x,y,p=0,*m:(S1[0],S1[1],x,y,p,*m)
 R=lambda x,y,p=0,*m:(S2[0],S2[1],x,y,p,*m)
 # 1 vibe: the head swings in an eight, ears and hair come late
@@ -103,7 +103,7 @@ for k in range(14):
     if k<11: q=rig(hy=k%2,e='down',m='tiny' if k%4 else 'flat',fx=[-1,-1,-.5,0,0,.5,1,1,1.5,1.5,1.5][k],b='flat',tf=k%2,ear=(0,-(k%2))); l,r_=(32,35) if k%2 else (35,32)
     elif k==11: q=rig(hy=-1,sq=-1,e='mad',m='flat',b='mad',ear=(-1,-1)); l,r_=35,25
     else: q=rig(hy=1,sq=1,e='gt',m='open',ear=(1,1),b='mad'); l,r_=35,34
-    limb_(q,12,39,10,l,8,37); limb_(q,27,39,30,r_,32,37); paw_(q,10,l); paw_(q,30,r_); q.over(pr(LAP,12,32 if k<12 else 33)); 
+    limb_(q,12,39,10,l,8,37); limb_(q,27,39,30,r_,32,37); paw_(q,10,l); paw_(q,30,r_); q.over(pr(LAP,12,33)); 
     if k>=12: q=px(q,((33,28),(35,30),(31,26)),'y')
     fr.append(([60]*11+[160,90,350])[k] and (([60]*11+[160,90,350])[k],q))
 a('type',fr)
@@ -111,7 +111,7 @@ a('type',fr)
 fr=[]
 for k in range(16):
     s_=[0,1,2,2.5,2,1,0,-1,-2,-2.5,-2,-1,0,0,0,0][k]
-    if k<12: q=rig(hx=s_,tilt=s_*.8,tf=-s_,fx=s_*.25,e='open' if k not in(5,6) else 'wide',m='tongue' if k<6 else 'grit',b='mad',bx=s_*.6,hy=k%2*.6); q.over(pr(PAD,13+s_,31+(k%2)-abs(s_)*.3)); paw_(q,11+s_,33+k%2+s_*.6); paw_(q,29+s_,33+(k+1)%2-s_*.6); ms=70
+    if k<12: q=rig(hx=s_,tilt=s_*.8,tf=-s_,fx=s_*.25,e='open' if k not in(5,6) else 'wide',m='tongue' if k<6 else 'grit',b='mad',bx=s_*.6,hy=k%2*.6); q.over(pr(PAD,13+s_,33+(k%2)-abs(s_)*.3)); paw_(q,11+s_,35+k%2+s_*.4); paw_(q,29+s_,35+(k+1)%2-s_*.4); ms=70
     else:
         u=[2,-4,-2,-3][k-12]; q=rig(hy=u if u>0 else u+2,sq=[3,-3,0,-1][k-12],e='star',m='scream' if k>12 else 'grit',ear=(-1,-1) if k>12 else (1,1),front=() if k==12 else (L(5,13,0,3,28),R(34,13,0,36,28))); 
         q.over(pr(PAD,13,33)) if k==12 else q.over(pr(PAD,26,4-(k%2))); ms=[90,80,200,300][k-12]
@@ -148,7 +148,7 @@ a('party',fr)
 fr=[]
 for k in range(12):
     l=[24,37,33,33,33,33,24,37,33,37,33,33][k]; r_=[33,33,24,37,24,37,33,33,24,33,24,37][k]; hit=l==37 or r_==37; s_=-1 if l<30 or l==37 else 1
-    q=rig(hx=s_*.8,hy=2 if hit else 0,sq=2 if hit else -.5,ear=(-1,-1) if hit else (1,1),tf=-s_*1.5,tilt=s_,e='gt' if k in(9,11) else 'joy',m='open' if hit else 'smile'); q.over(pr(BONGO,7,35)); q.over(pr(BONGO,21,35)); u1,u2=(4 if l<30 else 12),(35 if r_<30 else 27); l2,r2=(20 if l<30 else min(34,l)),(20 if r_<30 else min(34,r_)); limb_(q,11,38,u1,l2,3,34); paw_(q,u1,l2); limb_(q,28,38,u2,r2,36,34); paw_(q,u2,r2)
+    q=rig(hx=s_*.8,hy=2 if hit else 0,sq=2 if hit else -.5,ear=(-1,-1) if hit else (1,1),tf=-s_*1.5,tilt=s_,e='gt' if k in(9,11) else 'joy',m='open' if hit else 'smile'); q.over(pr(BONGO,7,33)); q.over(pr(BONGO,21,33)); u1,u2=(4 if l<30 else 12),(35 if r_<30 else 27); l2,r2=(20 if l<30 else min(34,l)),(20 if r_<30 else min(34,r_)); limb_(q,11,38,u1,l2,3,34); paw_(q,u1,l2); limb_(q,28,38,u2,r2,36,34); paw_(q,u2,r2)
     if l==37: q=px(q,((5,31),(3,33),(8,29)),'y')
     if r_==37: q=px(q,((34,31),(36,33),(31,29)),'y')
     fr.append((70,q))
@@ -193,7 +193,7 @@ def ln(q,x0,d,n=5):
         for j in range(5+i%3*3): q.put(x0-d*(j+i%2*4),9+i*6,'w' if j<4 else 'l')
     return q
 def z_(x,k,d=1):
-    b=sh(side(d,'gt',tf=-d*2,hy=k%2),0,-3); z=G(); p=[(-6,0,5,-2),(4,-2,-5,0)][k%2]
+    b=sh(side(d,'gt',tf=-d*2,hy=k%2-1),0,-1); z=G(); p=[(-6,0,5,-2),(4,-2,-5,0)][k%2]
     for a,c in((p[0],p[1]),(p[2],p[3])): f=G(); f.ell(19.5+a,38+c,2.8,1.9,'F2'); [f.put(round(19.5+a*.5)+u,36+v,'F2') for u in(-1,0,1) for v in(0,1)]; z.over(outl(f))
     z.over(b); q=sh(z,x,0); return ln(q,x+(4 if d>0 else 35)-2*d,d)
 dust=lambda t: pr([['.ww.','wwww','.ww.'],['..ww..','.wwww.','wwwwww','.wwww.'],['.w..w.','w.ww.w','..ww..'],['l...l','..l..']][t],2-t,30-t)

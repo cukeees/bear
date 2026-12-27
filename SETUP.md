@@ -112,3 +112,11 @@ To update: stop bear, upload the files from `bear-update.zip` over the old ones 
 - `/levels connect` finds roles like "lvl 10", uses them as level rewards and gives people the level of the role they already have.
 - `/server check` (owner only) makes a file with all roles, channels and permissions, without messages. A plan made from it goes back in with `/server apply`, which shows every change first. `/server undo` takes the last plan back.
 - `/server emotes` adds bear's own 100 emotes (50 still, 50 moving). `remove_old: True` removes the emotes that are there now first. Older drawings of the same emotes are swapped for the new ones. The preview shows everything before it happens, `/server undo` takes it back.
+- `/server extras` adds bear's stickers, soundboard sounds, role icons, a moving server banner or an invite background. It only adds what isn't there yet and what fits. Every step can be taken back with `/server undo`.
+
+## Pixel cards
+
+- New members, goodbyes, boosts, birthdays, every fifth level and new level roles get a moving pixel picture with the person's own profile picture in it. `/welcome test` shows each of them, only to you.
+- They can be switched off one by one on the dashboard (settings). When more than six people join within a minute, bear only sends the short text.
+- `/rank`, `/fun pixel`, `/fun ship`, `/fun hug`, `/fun pat`, `/fun boop` and `/fun slap` use the same drawings.
+- The scenes are painted by the scripts in `art/cards`. The letters are Galmuri (SIL Open Font License 1.1, https://github.com/quiple/galmuri).

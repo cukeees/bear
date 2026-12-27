@@ -1,8 +1,8 @@
-import sys,os; sys.path.insert(0,'/home/claude/own'); os.chdir('/home/claude/own')
+import sys,os; sys.path[:0]=[os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
 from rig import *; import cook; from cook import disc,limb,ck
 import gzip,json,struct,math,random
 from PIL import Image
-OUT_='/home/claude/bear/bot/assets/cards/'
+OUT_=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../bot/assets/cards/')
 def hx(s): return tuple(int(s[i:i+2],16) for i in(0,2,4))
 def mix(a,b,t): return tuple(round(x+(y-x)*t) for x,y in zip(a,b))
 BAY=[[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]]
