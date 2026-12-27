@@ -34,7 +34,7 @@ async function giveXp(member, amount, channel, kind) {
   const target = s.channel ? g.channels.cache.get(s.channel) : channel;
   if (!target?.isTextBased()) return; const words = fill(s.message, member, { level }), role = rewards.findLast(([l]) => l > r.level && l <= level)?.[1];
   if (s.image && (level % 5 === 0 || role)) { // the special ones get a picture
-    const file = await levelCard(member.user, nameOf(member.user, member), level, role && g.roles.cache.get(role)?.name); if (file && await target.send(boxed(words, file, { users: [member.id] })).then(() => true, () => false)) return;
+    const file = await levelCard(member.user, nameOf(member.user, member), level); if (file && await target.send(boxed(words, file, { users: [member.id] })).then(() => true, () => false)) return;
   }
   await target.send({ content: words, allowedMentions: { users: [member.id] } }).catch(() => { });
 }

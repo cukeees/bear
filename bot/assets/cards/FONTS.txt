@@ -1,0 +1,11 @@
+The letters on the cards. All three fonts are under the SIL Open Font License 1.1 (https://openfontlicense.org), unchanged.
+
+Fredoka_700Bold.ttf
+Copyright 2016 The Fredoka Project Authors (https://github.com/hafontia/Fredoka-One)
+
+MPLUSRounded1c_900Black.ttf
+Copyright 2016 The Rounded M+ Project Authors.
+
+Jua_400Regular.ttf
+Copyright 2018 The BM JUA Project Authors
+

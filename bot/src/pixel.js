@@ -2,23 +2,27 @@
 // while bear runs, written as a GIF. No other program is needed for it.
 import fs from 'node:fs';
 import { gunzipSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+import { Resvg } from '@resvg/resvg-js';
 
 const DIR = new URL('../assets/cards/', import.meta.url), read = n => gunzipSync(fs.readFileSync(new URL(n, DIR)));
 
-/* ---- letters ---- */
-let fonts;
-function font(k) {
-  if (!fonts) { const b = read('font.gz'); fonts = []; for (let p = 0; p < b.length;) { const end = p + 4 + b.readUInt32LE(p), m = new Map(); p += 4; while (p < end) { const w = b[p + 3], h = b[p + 4], n = Math.ceil(w * h / 8); m.set(b.readUInt16LE(p), { adv: b[p + 2], w, h, x: b.readInt8(p + 5), y: b.readInt8(p + 6), d: b.subarray(p + 7, p + 7 + n) }); p += 7 + n; } fonts.push(m); } }
-  return { bold: [fonts[0], fonts[1]], normal: [fonts[1], fonts[0]], small: [fonts[2], fonts[1]] }[k] || [fonts[0], fonts[1]];
+/* ---- letters: Fredoka, with M PLUS Rounded and Jua for what it doesn't have ---- */
+const FONTS = ['Fredoka_700Bold.ttf', 'MPLUSRounded1c_900Black.ttf', 'Jua_400Regular.ttf'].map(f => fileURLToPath(new URL(f, DIR))), LATIN = [FONTS[0]];
+let known; const can = c => { known ||= JSON.parse(fs.readFileSync(new URL('letters.json', DIR), 'utf8')); const n = c.codePointAt(0); let a = 0, b = known.length - 1; while (a <= b) { const m = a + b >> 1; if (n < known[m][0]) b = m - 1; else if (n > known[m][1]) a = m + 1; else return true; } return false; };
+/** only what the letters can write: fancy ones become normal ones, emojis go */
+export function plain(s, other = 'friend') { const keep = t => [...String(t ?? '').normalize('NFKC')].filter(can).join('').replace(/\s+/g, ' ').trim(); return keep(s) || keep(other) || 'friend'; }
+const xml = s => s.replace(/[<>&"']/g, c => `&#${c.charCodeAt(0)};`), easy = s => /^[\x20-\x7e\u00a0-\u00ff·’…]*$/.test(s);
+const svg = (t, size, w, h, body) => new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><text x="${size}" y="${size * 1.3}" font-family="Fredoka" font-weight="700" font-size="${size}" ${body}>${xml(t)}</text></svg>`, { font: { fontFiles: easy(t) ? LATIN : FONTS, loadSystemFonts: false, defaultFontFamily: 'Fredoka' } });
+const wide = new Map();
+/** how wide some words are at size 100 */
+export function width(t) { if (!t) return 0; let w = wide.get(t); if (w === undefined) { const b = svg(t, 100, 100 * ([...t].length + 3), 200, 'fill="#fff"').getBBox(); w = b ? b.x + b.width - 100 : 0; wide.set(t, w); if (wide.size > 300) wide.clear(); } return w; }
+/** the biggest size that fits, and the words cut only if even the smallest doesn't */
+export function fit(t, max, size, least = 34) { const w = width(t), s = Math.min(size, max / w * 100); if (!(s < least)) return { t, size: Math.floor(s) }; const a = [...t]; while (a.length > 1 && width(a.join('').trimEnd() + '…') * least / 100 > max) a.pop(); return { t: a.join('').trimEnd() + '…', size: least }; }
+const hex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+function letters(t, size, color, edge) { // the drawn words with a tight box around them
+  const w = Math.ceil(width(t) * size / 100 + size * 2), h = Math.ceil(size * 2), line = Math.max(5, size * .17), p = svg(t, size, w, h, edge ? `fill="${hex(color)}" stroke="${hex(edge)}" stroke-width="${line * 2}" stroke-linejoin="round" paint-order="stroke"` : `fill="${hex(color)}"`).render(), px = p.pixels; return { w: p.width, h: p.height, px, x: size, y: size * 1.3 - size * .34 };
 }
-const glyph = (f, c) => { for (const m of f) { const g = m.get(c.codePointAt(0)); if (g) return g; } return null; };
-/** only what the font can write: fancy letters become normal ones, emojis go */
-export function plain(s, other = 'friend') {
-  const f = font('bold'), keep = t => [...t].filter(c => glyph(f, c)).join('').replace(/\s+/g, ' ').trim(), a = keep(String(s ?? '').normalize('NFKC')); if (a.length) return a;
-  const o = keep(String(other ?? '').normalize('NFKC')); return o || 'friend';
-}
-export const width = (t, k = 'bold', size = 1) => [...t].reduce((n, c) => n + (glyph(font(k), c)?.adv || 0), 0) * size;
-export function shorten(t, max, k = 'bold', size = 1) { if (width(t, k, size) <= max) return t; let a = [...t]; while (a.length && width(a.join('') + '..', k, size) > max) a.pop(); return a.join('').trimEnd() + '..'; }
 
 /* ---- scenes ---- */
 const cache = new Map();
@@ -27,7 +31,7 @@ export function scene(name) {
   let s = cache.get(name); if (s) return s; const b = read(name + '.gz'), n = b.readUInt32LE(0), head = JSON.parse(b.subarray(4, 4 + n)), size = head.w * head.h, at = k => b.subarray(4 + n + k * size, 4 + n + (k + 1) * size);
   s = { ...head, back: head.back.map(at), front: head.front.map(k => k < 0 ? null : at(k)) }; cache.set(name, s); if (cache.size > 4) cache.delete(cache.keys().next().value); return s;
 }
-export const scenes = () => fs.readdirSync(DIR).filter(f => f.endsWith('.gz') && f !== 'font.gz').map(f => f.slice(0, -3));
+export const scenes = () => fs.readdirSync(DIR).filter(f => f.endsWith('.gz')).map(f => f.slice(0, -3));
 
 /* ---- few colours for a picture (median cut) ---- */
 export function reduce(px, max = 48) {
@@ -38,11 +42,12 @@ export function reduce(px, max = 48) {
 }
 
 /* ---- the GIF ---- */
+const table = new Uint16Array(1 << 20);
 function lzw(px, bits) {
-  const out = []; let block = [], acc = 0, n = 0; const byte = v => { block.push(v); if (block.length === 255) { out.push(255, ...block); block = []; } }, put = (c, s) => { acc |= c << n; n += s; while (n >= 8) { byte(acc & 255); acc >>>= 8; n -= 8; } };
-  const clear = 1 << bits, end = clear + 1; let size = bits + 1, next = end + 1, dict = new Map(); put(clear, size); let cur = px[0];
-  for (let i = 1; i < px.length; i++) { const v = px[i], key = cur << 8 | v, hit = dict.get(key); if (hit !== undefined) { cur = hit; continue; } put(cur, size); if (next < 4096) { dict.set(key, next++); if (next > (1 << size) && size < 12) size++; } else { put(clear, size); dict = new Map(); size = bits + 1; next = end + 1; } cur = v; }
-  put(cur, size); put(end, size); if (n) byte(acc & 255); if (block.length) out.push(block.length, ...block); out.push(0); return Buffer.from(out);
+  let out = Buffer.allocUnsafe(65536), p = 1, start = 0, acc = 0, n = 0; const byte = v => { if (p + 2 >= out.length) out = Buffer.concat([out, Buffer.allocUnsafe(out.length)]); out[p++] = v; if (p - start === 256) { out[start] = 255; start = p++; } }, put = (c, s) => { acc |= c << n; n += s; while (n >= 8) { byte(acc & 255); acc >>>= 8; n -= 8; } };
+  const clear = 1 << bits, end = clear + 1; let size = bits + 1, next = end + 1; table.fill(0); put(clear, size); let cur = px[0];
+  for (let i = 1; i < px.length; i++) { const v = px[i], key = cur << 8 | v, hit = table[key]; if (hit) { cur = hit; continue; } put(cur, size); if (next < 4096) { table[key] = next++; if (next > (1 << size) && size < 12) size++; } else { put(clear, size); table.fill(0); size = bits + 1; next = end + 1; } cur = v; }
+  put(cur, size); put(end, size); if (n) byte(acc & 255); if (p - start > 1) { out[start] = p - start - 1; } else p = start; out[p++] = 0; return Buffer.from(out.subarray(0, p));
 }
 /** frames: bytes per pixel, colors: up to 255 of [r, g, b] for the numbers 1…; every pixel becomes scale × scale */
 export function gif(w, h, frames, ms, colors, scale = 3, loop = true) {
@@ -58,26 +63,34 @@ export function gif(w, h, frames, ms, colors, scale = 3, loop = true) {
 }
 
 /* ---- a scene with somebody in it ---- */
-/** words: { slot: text }, face: { n, px } (n × n, 3 bytes per pixel) */
+const Z = 3; // the scene is painted in big points, pictures and letters go in three times as sharp
+/** words: { slot: text }, face: { n, px, px2 } (n × n, 3 bytes per pixel) */
 export function paint(s, words = {}, face = null) {
-  const { w, h } = s, colors = [...s.colors], ink = new Map(), color = c => { const k = c.join(); if (!ink.has(k)) { const i = colors.findIndex(x => x[0] === c[0] && x[1] === c[1] && x[2] === c[2]); ink.set(k, i >= 0 ? i + 1 : colors.push(c)); } return ink.get(k); };
-  if (s.slots.bar) for (const c of [s.slots.bar.color, s.slots.bar.light, s.slots.bar.dark]) color(c);
-  for (const t of s.slots.text || []) { color(t.color); if (t.shade) color(t.shade); if (t.edge) color(t.edge); }
-  const people = [[s.slots.face, face], [s.slots.face2, face?.px2 && { n: face.n, px: face.px2 }]].filter(([F, p]) => F && p).map(([F, face], at, all) => { let q, base, px = face.px; if (F.tint) { px = Uint8Array.from(px); const [[r0, g0, b0], [r1, g1, b1]] = F.tint, all = Array.from({ length: px.length / 3 }, (_, i) => px[i * 3] * .3 + px[i * 3 + 1] * .59 + px[i * 3 + 2] * .11).sort((a, b) => a - b), lo = all[all.length * .03 | 0], span = Math.max(40, all[all.length * .97 | 0] - lo), rank = v => { let x = 0, y = all.length; while (x < y) { const m = x + y >> 1; if (all[m] < v) x = m + 1; else y = m; } return x / all.length; }, tone = v => .55 * Math.max(0, Math.min(1, (v - lo) / span)) + .45 * rank(v); for (let i = 0; i < px.length; i += 3) { const l = tone(px[i] * .3 + px[i + 1] * .59 + px[i + 2] * .11); px[i] = r0 + (r1 - r0) * l; px[i + 1] = g0 + (g1 - g0) * l; px[i + 2] = b0 + (b1 - b0) * l; } } q = reduce(px, Math.min(F.tint ? 12 : 64, (255 - colors.length) / (all.length - at) | 0)); base = colors.length + 1; colors.push(...q.colors); return { F, face, q, base }; });
-  const lines = (s.slots.text || []).filter(t => words[t.name]).map(t => { const font = t.name === 'name' ? ['bold', 'normal', 'small'].find(k => width(words.name, k) <= t.max) || 'small' : t.font, size = t.big && width(words[t.name], font, 2) <= t.max ? 2 : 1, str = shorten(words[t.name], t.max, font, size); /* a long name gets smaller letters before it is cut */ return { ...t, y: t.y - (t.big && size === 1 && t.max > 90 ? 6 : 0), font, size, str, w: width(str, font, size) }; });
-  const frames = s.back.map((b, k) => {
-    const o = Uint8Array.from(b), set = (x, y, v) => { if (x >= 0 && y >= 0 && x < w && y < h) o[y * w + x] = v; };
-    for (const { F, face, q, base } of people) { const f = F.at[k]; if (!f) continue; const [cx, cy, r, turn = 0, show = 1] = f, n = face.n, co = Math.cos(turn), si = Math.sin(turn); for (let y = -Math.ceil(r); y <= r; y++) for (let x = -Math.ceil(r); x <= r; x++) { if ((x * x + y * y) > r * r + .4) continue; if (show < 1 && ((x * 7 + y * 13 & 15) / 16 + Math.hypot(x, y) / r * .35) > show * 1.35) continue; const u = Math.floor(((x * co + y * si) / r + 1) / 2 * (n - .01)), v = Math.floor(((y * co - x * si) / r + 1) / 2 * (n - .01)); if (u < 0 || v < 0 || u >= n || v >= n) continue; set(Math.round(cx + x), Math.round(cy + y), base + q.map[v * n + u]); } }
-    const fr = s.front[k]; if (fr && !s.slots.frontLast) for (let i = 0; i < o.length; i++) if (fr[i]) o[i] = fr[i];
-    const bar = s.slots.bar; if (bar && words.bar != null) { const n = Math.round(bar.w * Math.max(0, Math.min(1, +words.bar || 0)) * (bar.at?.[k] ?? 1)); for (let y = 0; y < bar.h; y++) for (let x = 0; x < n; x++) set(bar.x + x, bar.y + y, color(y === 0 ? bar.light : y >= bar.h - 2 ? bar.dark : bar.color)); }
-    for (const t of lines) {
-      const at = t.at?.[k] === null ? null : t.at?.[k] || [0, 0, 1]; if (!at) continue; const [dx, dy, part = 1] = at, x0 = t.x + dx - (t.align === 'center' ? t.w >> 1 : t.align === 'right' ? t.w : 0), cs = [...t.str], many = Math.round(cs.length * part), G = font(t.font);
-      const write = (ox, oy, v) => { let x = x0 + ox; for (const c of cs.slice(0, many)) { const g = glyph(G, c); if (!g) continue; for (let i = 0; i < g.w * g.h; i++) if (g.d[i >> 3] >> (7 - (i & 7)) & 1) for (let a = 0; a < t.size; a++) for (let b2 = 0; b2 < t.size; b2++) set(x + (g.x + i % g.w) * t.size + a, t.y + dy + oy + (-g.y - g.h + (i / g.w | 0)) * t.size + b2, v); x += g.adv * t.size; } };
-      if (t.edge) for (const [a, b2] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]]) write(a, b2, color(t.edge)); if (t.shade) write(0, t.size, color(t.shade)); write(0, 0, color(t.color));
-    }
-    if (fr && s.slots.frontLast) for (let i = 0; i < o.length; i++) if (fr[i]) o[i] = fr[i];
-    return o;
+  const w = s.w * Z, h = s.h * Z, colors = [...s.colors], ink = new Map(), color = c => { const k = c.join(); if (!ink.has(k)) { const i = colors.findIndex(x => x[0] === c[0] && x[1] === c[1] && x[2] === c[2]); ink.set(k, i >= 0 ? i + 1 : colors.push(c)); } return ink.get(k); }, mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  const bar = s.slots.bar && words.bar != null ? s.slots.bar : null, barInk = bar && [bar.color, bar.light, bar.dark].map(color);
+  // words become maps of colours: 0 = nothing there
+  const lines = (s.slots.text || []).filter(t => words[t.name]).map(t => {
+    const f = fit(words[t.name], t.max * Z, t.size, t.least), L = letters(f.t, f.size, t.color, t.edge), under = t.edge || t.bg, ramp = Array.from({ length: 7 }, (_, i) => color(mix(under, t.color, i / 6))), map = new Uint8Array(L.w * L.h), d = t.color.map((v, i) => v - under[i]), dd = d.reduce((a, v) => a + v * v, 0) || 1; let x0 = L.w, x1 = 0;
+    for (let i = 0; i < map.length; i++) { const a = L.px[i * 4 + 3]; if (a < (t.edge ? 128 : 24)) continue; let q = a / 255; if (t.edge) { q = 0; for (let c = 0; c < 3; c++) q += (L.px[i * 4 + c] * 255 / a - under[c]) * d[c]; q /= dd; } map[i] = ramp[Math.max(0, Math.min(6, Math.round(q * 6)))]; const x = i % L.w; if (x < x0) x0 = x; if (x > x1) x1 = x; }
+    const wide = width(f.t) * f.size / 100; return { ...t, map, w: L.w, h: L.h, x0, x1, left: Math.round(t.x * Z - L.x - (t.align === 'center' ? wide / 2 : t.align === 'right' ? wide : 0)), top: Math.round(t.y * Z - L.y) };
   });
-  return { frames, colors, ms: s.ms, w, h };
+  const people = [[s.slots.face, face], [s.slots.face2, face?.px2 && { n: face.n, px: face.px2 }]].filter(([F, p]) => F && p).map(([F, face], at, all) => {
+    let px = face.px; if (F.tint) { // coffee colours: dark to light, with the contrast pulled up
+      px = Uint8Array.from(px); const [d, l] = F.tint, g = i => px[i] * .3 + px[i + 1] * .59 + px[i + 2] * .11, many = new Uint32Array(257); for (let i = 0; i < px.length; i += 3) many[(g(i) | 0) + 1]++; for (let i = 1; i < 257; i++) many[i] += many[i - 1]; const n = px.length / 3, lo = many.findIndex(v => v > n * .03), hi = many.findIndex(v => v > n * .97), tone = new Float32Array(256).map((_, v) => .55 * Math.max(0, Math.min(1, (v - lo) / Math.max(40, hi - lo))) + .45 * many[v] / n);
+      for (let i = 0; i < px.length; i += 3) { const c = mix(d, l, tone[g(i) | 0]); px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2]; }
+    }
+    const q = reduce(px, Math.min(F.tint ? 24 : 160, (255 - colors.length) / (all.length - at) | 0)), base = colors.length + 1; colors.push(...q.colors); return { F, n: face.n, q, base };
+  });
+  const big = new Map(), grow = f => { let o = big.get(f); if (!o) { o = new Uint8Array(w * h); for (let y = 0; y < s.h; y++) { const at = y * Z * w; for (let x = 0; x < s.w; x++) { const v = f[y * s.w + x]; if (v) o.fill(v, at + x * Z, at + x * Z + Z); } for (let k = 1; k < Z; k++) o.copyWithin(at + k * w, at, at + w); } big.set(f, o); } return o; };
+  const frames = s.back.map((b, k) => {
+    const o = Uint8Array.from(grow(b)); big.delete(b);
+    for (const { F, n, q, base } of people) { const f = F.at[k]; if (!f) continue; const [cx, cy, r, turn = 0, show = 1] = f, R = r * Z, X = cx * Z, Y = cy * Z, co = Math.cos(turn) / R, si = Math.sin(turn) / R; for (let y = Math.max(0, Math.ceil(Y - R)); y <= Math.min(h - 1, Y + R); y++) for (let x = Math.max(0, Math.ceil(X - R)); x <= Math.min(w - 1, X + R); x++) { const a = x - X, c = y - Y, d = a * a + c * c; if (d > R * R || show < 1 && Math.sqrt(d) / R + .12 * Math.sin(Math.atan2(c, a) * 5 + 1) > show * 1.15) continue; const u = ((a * co + c * si) + 1) / 2 * n | 0, v = ((c * co - a * si) + 1) / 2 * n | 0; if (u >= 0 && v >= 0 && u < n && v < n) o[y * w + x] = base + q.map[v * n + u]; } }
+    const front = () => { const f = s.front[k]; if (f) { const g = grow(f); for (let i = 0; i < o.length; i++) if (g[i]) o[i] = g[i]; big.delete(f); } };
+    if (!s.slots.frontLast) front();
+    if (bar) { const H = bar.h * Z, n = Math.round(bar.w * Z * Math.max(0, Math.min(1, +words.bar || 0)) * (bar.at?.[k] ?? 1)), r = Math.min(H, n) / 2; for (let y = 0; y < H; y++) for (let x = 0; x < n; x++) { const a = Math.max(r - x - .5, x + .5 - (n - r), 0), c = y + .5 - H / 2; if (a * a + c * c <= H * H / 4) o[(bar.y * Z + y) * w + bar.x * Z + x] = barInk[y < H * .28 ? 1 : y > H * .74 ? 2 : 0]; } }
+    for (const t of lines) { const at = t.at ? t.at[k] : [0, 0, 1]; if (!at) continue; const L = t.left + at[0] * Z, T = t.top + at[1] * Z, end = t.x0 + (t.x1 - t.x0 + 1) * (at[2] ?? 1); for (let y = 0; y < t.h; y++) { const Y = T + y; if (Y < 0 || Y >= h) continue; for (let x = t.x0; x < end; x++) { const v = t.map[y * t.w + x], X = L + x; if (v && X >= 0 && X < w) o[Y * w + X] = v; } } }
+    if (s.slots.frontLast) front(); return o;
+  });
+  return { frames, colors, ms: s.ms, w, h, lines };
 }
-export const make = (name, words, face, scale = 3) => { const p = paint(scene(name), words, face); return gif(p.w, p.h, p.frames, p.ms, p.colors, scale); };
+export const make = (name, words, face) => { const p = paint(scene(name), words, face); return gif(p.w, p.h, p.frames, p.ms, p.colors, 1); };

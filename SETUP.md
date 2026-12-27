@@ -119,4 +119,4 @@ To update: stop bear, upload the files from `bear-update.zip` over the old ones 
 - New members, goodbyes, boosts, birthdays, every fifth level and new level roles get a moving pixel picture with the person's own profile picture in it. `/welcome test` shows each of them, only to you.
 - They can be switched off one by one on the dashboard (settings). When more than six people join within a minute, bear only sends the short text.
 - `/rank`, `/fun pixel`, `/fun ship`, `/fun hug`, `/fun pat`, `/fun boop` and `/fun slap` use the same drawings.
-- The scenes are painted by the scripts in `art/cards`. The letters are Galmuri (SIL Open Font License 1.1, https://github.com/quiple/galmuri).
+- The scenes are painted by `art/cards/wide.py`. The letters are Fredoka, M PLUS Rounded 1c and Jua (SIL Open Font License 1.1, see `bot/assets/cards/FONTS.txt`).

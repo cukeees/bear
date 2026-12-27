@@ -3,7 +3,7 @@ import { SlashCommandBuilder as S, ActionRowBuilder, ButtonBuilder, ButtonStyle 
 import { B } from '../bear.js';
 import { db } from '../db.js';
 import { embed, say, fail, pick, rand, COLOR, cut } from '../util.js';
-import { card, cafe, boxed, nameOf, pairCard } from '../cards.js';
+import { card, cafe, boxed, nameOf, pairCard, boostCard } from '../cards.js';
 
 const BALL = ['yes 🧸', 'no.', 'absolutely', 'not a chance', 'ask again after a cookie', 'the bear says maybe', 'definitely', 'i wouldn\'t count on it', 'signs point to yes', 'very doubtful', 'without a doubt', 'my sources say no', 'outlook good', 'better not tell you now', 'it is certain', 'concentrate and ask again'];
 const JOKES = ['why did the bear dissolve in water? it was a polar bear.', 'what do you call a bear with no teeth? a gummy bear.', 'why don\'t cookies ever get lost? they always follow the crumbs.', 'my wifi went down for 5 minutes, so i had to talk to my family. they seem like nice people.', 'i told my computer i needed a break. it said: no problem, i\'ll go to sleep.', 'what\'s a bear\'s favourite drink? koka-koala.', 'why was the cookie sad? its mom was a wafer so long.', 'i\'m reading a book about anti-gravity. it\'s impossible to put down.', 'what did the ocean say to the beach? nothing, it just waved.', 'why do programmers prefer dark mode? because light attracts bugs.', 'i used to play piano by ear. now i use my hands.', 'what do you call a sleeping bull? a bulldozer.'];
@@ -33,9 +33,8 @@ export function register() {
     .addStringOption(o => o.setName('as').setDescription('What').setRequired(true).addChoices({ name: 'latte art ☕', value: 'latte' }, { name: 'a cookie in the café 🍪', value: 'cookie' }, { name: 'a record 💿', value: 'record' }, { name: 'covered in sprinkles 🌈', value: 'sprinkles' }))
     .addUserOption(o => o.setName('user').setDescription('Who (empty = you)')), async i => {
     if (Date.now() - (drawn.get(i.user.id) || 0) < 8000) return fail(i, 'One picture at a time. Try again in a few seconds.'); drawn.set(i.user.id, Date.now()); if (drawn.size > 500) drawn.clear();
-    await i.deferReply(); const u = i.options.getUser('user') || i.user, name = nameOf(u, i.options.getMember?.('user') || (u.id === i.user.id ? i.member : null)), as = i.options.getString('as'), d = new Date();
-    const file = await (as === 'latte' ? card('welcome_latte', u, { shop: 'bear\'s café', date: `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`, name, order: `order no. ${rand(1, 999)}`, l1: pick(['1x cute latte', '1x oat milk', '2x foam art']), l2: pick(['1x cookie', '1x cinnamon', '3x sugar']), bye: 'enjoy!' })
-      : as === 'cookie' ? card(cafe(d), u, { hi: pick(['fresh cookie', 'cookie no. 1', 'just baked']), name }) : as === 'record' ? card('welcome_record', u, { top: pick(['now playing', 'song of the day', 'on repeat']), name }) : card('boost', u, { top: 'extra sprinkles for', name, line: pick(['because why not', 'you deserve it', 'looking sweet']), line2: '' }));
+    await i.deferReply(); const u = i.options.getUser('user') || i.user, name = nameOf(u, i.options.getMember?.('user') || (u.id === i.user.id ? i.member : null)), as = i.options.getString('as');
+    const file = await (as === 'latte' ? card('welcome_latte', u, { top: pick(['extra foam', 'one latte', 'fresh latte']), name }) : as === 'cookie' ? card(cafe(), u, { hi: pick(['fresh cookie', 'just baked', 'cookie no. 1']), name }) : as === 'record' ? card('welcome_record', u, { top: pick(['now playing', 'on repeat', 'song of the day']), name }) : boostCard(u, name, pick(['looking sweet', 'so sweet!', 'sprinkles!'])));
     if (!file) return fail(i, 'The bear is busy drawing. Try again in a moment.'); return i.editReply(boxed(u.id === i.user.id ? `**${name}** as ${{ latte: 'latte art', cookie: 'a cookie', record: 'a record', sprinkles: 'a very sweet cookie' }[as]}` : `${i.user} drew ${u}`, file));
   });
   slash(new S().setName('coinflip').setDescription('Heads or tails'), i => say(i, `🪙 **${Math.random() < 0.5 ? 'heads' : 'tails'}**`));

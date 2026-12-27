@@ -18,7 +18,7 @@ async function greet(member, kind) {
   const ch = member.guild.channels.cache.get(w.channel); if (!ch?.isTextBased()) return;
   let text = fill(w.message, member); const g = member.guild;
   if (w.image && w.embed !== false && !crowd(g.id)) { // the moving picture. In a rush (or a raid) only the text
-    const name = nameOf(member.user, member), hi = kind === 'welcome', file = await (hi ? welcomeCard(member.user, name, { server: g.name, count: g.memberCount, guild: g.id }) : goodbyeCard(member.user, name));
+    const name = nameOf(member.user, member), hi = kind === 'welcome', file = await (hi ? welcomeCard(member.user, name, { count: g.memberCount, guild: g.id }) : goodbyeCard(member.user, name));
     if (hi && w.message === DEFAULTS.welcome.message) text = fill(pick(HELLO), member); const big = hi && g.memberCount % 25 === 0;
     if (file && await ch.send(boxed(text, file, { users: hi ? [member.id] : [], accent: hi ? COLOR.pink : COLOR.brown, small: big ? `🎉 that makes ${g.memberCount} of us!` : null, rows: hi ? [hiRow(member.id)] : [] })).then(() => true, e => { log.warn('[welcome]', e.message); return false; })) return;
   }
@@ -29,7 +29,7 @@ async function greet(member, kind) {
 // a thank-you when someone starts to boost
 async function boosted(m) {
   const g = m.guild, s = settings(g), b = s.boosts; if (!b.enabled) return; const ch = g.channels.cache.get(b.channel || g.systemChannelId || s.welcome.channel); if (!ch?.isTextBased()) return;
-  const file = await boostCard(m.user, nameOf(m.user, m), g.premiumSubscriptionCount); await ch.send(boxed(fill(b.message, m), file, { users: [m.id] })).catch(() => { });
+  const file = await boostCard(m.user, nameOf(m.user, m)); await ch.send(boxed(fill(b.message, m), file, { users: [m.id] })).catch(() => { });
 }
 
 export function register() {
@@ -73,7 +73,7 @@ export function register() {
     if (sub === 'dm') { const m = i.options.getString('message'); update(i.guild, s => { s.welcome.dm = !!m; s.welcome.dmMessage = m || ''; }); return ok(i, m ? 'New members get a DM too.' : 'Welcome DMs are off.'); }
     if (sub === 'off') { update(i.guild, s => { s[i.options.getString('which')].enabled = false; }); return ok(i, `${i.options.getString('which')} is off.`); }
     await i.deferReply({ flags: 64 }); const k = i.options.getString('card') || 'any', s = settings(i.guild), n = nameOf(i.user, i.member), g = i.guild;
-    const file = await (k === 'goodbye' ? goodbyeCard(i.user, n) : k === 'level' ? levelCard(i.user, n, 15) : k === 'boost' ? boostCard(i.user, n, g.premiumSubscriptionCount || 1) : k === 'birthday' ? birthdayCard(i.user, n) : welcomeCard(i.user, n, { server: g.name, count: g.memberCount, guild: g.id, style: k }));
+    const file = await (k === 'goodbye' ? goodbyeCard(i.user, n) : k === 'level' ? levelCard(i.user, n, 15) : k === 'boost' ? boostCard(i.user, n) : k === 'birthday' ? birthdayCard(i.user, n) : welcomeCard(i.user, n, { count: g.memberCount, guild: g.id, style: k }));
     const w = k === 'goodbye' ? s.goodbye : s.welcome, on = w.enabled && w.channel; return i.editReply(boxed(['level', 'boost', 'birthday'].includes(k) ? 'This is how it looks.' : on ? `This is how it looks in <#${w.channel}>.` : `This is how it looks. It's off right now: \`/welcome ${k === 'goodbye' ? 'goodbye' : 'set'}\` turns it on.`, file, { small: 'Only you can see this.' }));
   });
 

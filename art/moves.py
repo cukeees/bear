@@ -215,7 +215,7 @@ dots=lambda n: [pr(['ww','ww'],29+i*4,6-i*2) for i in range(n)]
 gl=lambda q,k: px(q,((13,3),(12,8),(26,3),(27,8),(14,0),(25,0)) if k%2 else ((11,5),(28,5),(12,1),(27,1)),'y')
 a('idea',[(260,add(rig(e='up',m='flat',fx=1,b=('flat','up'),front=(L(15,32),)),*dots(k))) for k in(0,1,2,3)]+[(80,rig(e='up',m='tiny',hy=2,sq=2,front=(L(15,33),))),(60,gl(add(rig(e='star',m='open',hy=1,sq=-3,by=-1,ear=(-2,-2),hx=-2,front=(R(35,20,0,37,32),)),pr(BULB,17,-1)),1))]+[(90,gl(add(rig(e='star',m='big',hy=[3,4,3,4,3,4,3,4][k],sq=[0,1][k%2],hx=-2.4,ear=(-(k%2),)*2,front=(R(35,[13,14][k%2],0,37,30),)),pr(BULB,17,0)),k)) for k in range(8)])
 # 25 bye: waves, sinks, the paw is last
-def by(d,x,y,**k): q=sh(rig(hx=-2.4,**k),0,d); limb_(q,29,38+d*.6,x,y,36,30+d*.5); paw_(q,x,y,True); return q
+def by(d,x,y,**k): q0=rig(hx=-2.4,**k); q=sh(q0,0,d); q._cups=[sh(c,0,d) for c in q0._cups]; limb_(q,29,38+d*.6,x,y,36,30+d*.5); paw_(q,x,y,True); return q
 fr=[(80,by(0,35+[1,1,0,-1,-2,-1][k%6],17+[0,1,0,0,1,0][k%6],e='open' if k<8 else 'sad',m='smile',tilt=[-1,-1.5,-1,0,0,0][k%6])) for k in range(12)]
 for k,(d,py) in enumerate(((3,17),(8,16),(14,14),(21,13),(28,13),(34,14),(40,15))): fr.append((70,by(d,35+[1,-1][k%2],py+d*.35,e='sad',m='tiny',b='sad')))
 for k in range(5): q=G(); limb_(q,33,42,33+[2,-2][k%2],30); paw_(q,33+[2,-2][k%2],29,True); fr.append((90,q))

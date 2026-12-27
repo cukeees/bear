@@ -23,9 +23,16 @@ MO=dict(cat=['k..k..k','.kk.kk.'],smile=['k.....k','.kkkkk.'],flat=['kkkkk'],tin
 def eyes(q,k,x,y,flip): 
     R=EY[k]; w=len(R[0]); q.art(round(x)-w//2,round(y)-len(R)//2,R,flip)
 PAWS={0:['.111.','11112','11112','1.1.2','.222.'],1:['.1.1.1.','1111111','111I112','1III112','11II122','.11122.'],2:['..11..','.1111.','111112','111112','.1122.']}
+def clear(x,y):
+    """a raised paw goes beside the ear, a low one under the ear cup: never on the cup"""
+    if 9<x<30: return y
+    return 8+(y-12)*.5 if y<24 else max(y,31.5)
+def cups(q):
+    """the ear cups come last, so nothing makes them look smaller"""
+    for c in getattr(q,'_cups',()): q.over(c)
 def paw_(q,x,y,back=False):
     """the paw grows out of the arm that ends here: one shape, one outline"""
-    z=G(); R=PAWS[1 if back else 0]; w=len(R[0]); x0,y0=round(x)-w//2,round(y)-len(R)//2
+    y=clear(x,y); z=G(); R=PAWS[1 if back else 0]; w=len(R[0]); x0,y0=round(x)-w//2,round(y)-len(R)//2
     for f,(ex,ey) in reversed(getattr(q,'_l',[])):
         if abs(ex-x)<2.6 and abs(ey-y)<2.6: z.over(f); break
     if back:
@@ -35,19 +42,19 @@ def paw_(q,x,y,back=False):
     else:
         a,b=round(x),round(y); [z.put(a+i,b+j,'F2' if j>1 or i>2 else 'F1') for j in range(-2,3) for i in range(-3,4) if abs(i)+abs(j)<5 and not(abs(i)==3 and abs(j)>1)]
         z.put(a-1,b+1,'F3'); z.put(a-1,b+2,'F3'); z.put(a+1,b+1,'F3'); z.put(a+1,b+2,'F3'); z.put(a-1,b-1,'F4')
-    outl(z); q.over(z)
+    outl(z); q.over(z); cups(q)
 def limb_(q,x0,y0,x1,y1,mx=None,my=None,w=2.2):
-    z=G(); mx=(x0+x1)/2 if mx is None else mx; my=(y0+y1)/2 if my is None else my
+    y1=clear(x1,y1); z=G(); mx=(x0+x1)/2 if mx is None else mx; my=(y0+y1)/2 if my is None else my
     for k in range(26):
         t=k/25; X=(1-t)**2*x0+2*t*(1-t)*mx+t*t*x1; Y=(1-t)**2*y0+2*t*(1-t)*my+t*t*y1; z.ell(X,Y,w,w,'F1',2)
     g=z.g.copy()
     for y in range(N):
         for x in range(N):
             if g[y,x]!='' and (y+1>=N or g[min(39,y+1),x]==''): z.g[y,x]='F2'
-    f=sh(z); q._l=getattr(q,'_l',[])[-3:]+[(f,(x1,y1))]; q.over(outl(z))
+    f=sh(z); q._l=getattr(q,'_l',[])[-3:]+[(f,(x1,y1))]; q.over(outl(z)); cups(q)
 def rig(hx=0,hy=0,sq=0,fx=0,fy=0,e='open',er=None,m='cat',b=None,ear=(0,0),tf=0,cup=0,bx=0,by=0,bsq=0,arms=(),front=(),tn=None,to=99,ch=True,body=True,phones=True,back=False,lean_=0,hat=None,cheek='CK',tilt=0,feet=False):
     """hx hy: head · sq: + flat, - tall · fx fy: where the face looks · ear, tf, cup: parts that lag · arms: behind the head, front: before it"""
-    hx=max(-2,min(2,hx*.6)); tilt=max(-3,min(3,tilt*.75)); q=G(); cx=19.5+hx; cy=22+hy*.8+sq*.5
+    hx=max(-1.5,min(1.5,hx*.5)); tilt=max(-2.4,min(2.4,tilt*.6)); q=G(); CU=[]; cx=19.5+hx; cy=22+hy*.8+sq*.5
     if body:
         z=G(); c=19.5+bx; top=35+by+bsq; ht=min(top,cy+12.9-sq*.5-1.5); st=max(0,top-ht); cb=40.5+by; oval(z,c,cb,9.6+bsq*.5-st*.25,cb-ht,'F2',2.5); oval(z,c-.7,cb,8.8+bsq*.5-st*.25,cb-ht-.7,'F1',2.5); st and [z.ell(c+hx*.5,ht+1+i,5,2.2,'F2') for i in range(int(st)+2)]; outl(z); 
         if not back: oval(z,c,41+by,4.6,6,'MZ2'); oval(z,c-.4,41+by,4,5.6,'MZ')
@@ -57,7 +64,7 @@ def rig(hx=0,hy=0,sq=0,fx=0,fy=0,e='open',er=None,m='cat',b=None,ear=(0,0),tf=0,
                 if y<=36+by+max(0,hy) and z.g[y,x]=='F1': z.g[y,x]='F2'
         q.over(z)
     for a in arms: limb_(q,*a[:4],*(a[5:7] if len(a)>5 else ())); paw_(q,a[2],a[3],len(a)>4 and a[4]==1)
-    rx,ry=14.9+sq*.55,12.9-sq*.5; H=G(); D=lambda y: round(tilt*(38-y)/30)   # each part moves as one piece when the head tilts
+    rx,ry=14.1+max(-1,min(3,sq))*.4,12.9-sq*.5; H=G(); D=lambda y: round(tilt*(38-y)/30)   # each part moves as one piece when the head tilts
     def earp(s):
         z=G(); d=ear[0 if s<0 else 1]; x=cx+s*(rx-3.6)+D(cy-ry); y=cy-ry+1.2+d; oval(z,x,y,4.9,4.9,'F2'); oval(z,x-.5,y-.5,4.4,4.4,'F1'); oval(z,x+s*-.2,y+.6,2.9,3,'IE2'); oval(z,x+s*-.2+.3,y+1,2.4,2.3,'IE')
         if s>0:
@@ -109,11 +116,12 @@ def rig(hx=0,hy=0,sq=0,fx=0,fy=0,e='open',er=None,m='cat',b=None,ear=(0,0),tf=0,
                 if y>cy-ry+4.2 : z.g[y,x]=''
         H.over(z); [H.over(o) for o in()]
         for s in(-1,1):
-            c=G(); x=round(cx+s*(rx+.8)-(0 if s<0 else 1))+D(cy); y=round(cy-3.6+cup); 
+            c=G(); x=round(cx+s*(rx+.8)-(0 if s<0 else 1))+D(cy); y=round(cy-3.6+cup); x=min(36,x) if s>0 else max(3,x)    # whole, always
+            
             for j,(l,r) in enumerate(((0,2),(-1,2),(-1,2),(-1,2),(-1,2),(-1,2),(-1,2),(-1,2),(0,2))):
                 for i in range(l,r+1): c.put(x-(i-1)*(-s) if 0 else x+s*(1-i)*-1*-1 if 0 else x+s*(i*-1+1),y+j,'HP' if j<6 else 'HP2')
-            c.put(x+(0 if s>0 else -1)+0,y+1,'HPL'); c.put(x+(0 if s>0 else -1),y+2,'HPL'); outl(c); H.over(c)
-            for j in range(1,8): H.put(x-s*2+(0),y+j,'HPL' if j<4 else 'IE')
+            c.put(x+(0 if s>0 else -1)+0,y+1,'HPL'); c.put(x+(0 if s>0 else -1),y+2,'HPL')
+            outl(c); H.over(c); CU.append(c)
     H.over(earp(-1)); H.over(earp(1))
     X=round(cx-.5)+D(cy-ry); Y=round(cy-ry); z=G()
     for k,row in enumerate(['..1...','4.11.2','411112','.4112.'] ):
@@ -129,7 +137,7 @@ def rig(hx=0,hy=0,sq=0,fx=0,fy=0,e='open',er=None,m='cat',b=None,ear=(0,0),tf=0,
         for fx_ in(14.5,24.5): z=G(); z.ell(fx_+bx,40.5+by,3.4,2.6,'F1'); [z.put(round(fx_+bx)+i,41+by,'IE') for i in(-1,0,1)]; q.over(outl(z))
     if hat: H.over(hat,round(hx),round(hy+sq))
     if tn: tint(H,tn,to)
-    q.over(H)
+    q.over(H); q._cups=[] if tn else CU; cups(q)
     for a in front:
         if a[0] is not None: limb_(q,*a[:4],*(a[5:7] if len(a)>5 else ()))
         paw_(q,a[2],a[3],len(a)>4 and a[4]==1)

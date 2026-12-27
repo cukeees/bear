@@ -1,7 +1,7 @@
 # the bigger bear and cookie: 80 × 80 points, for stickers
 import numpy as np, math, random, sys
 from PIL import Image
-N=80; YY,XX=np.mgrid[0:N,0:N]
+DITH=True; N=80; YY,XX=np.mgrid[0:N,0:N]
 hx=lambda s: tuple(int(s[i:i+2],16) for i in(0,2,4))
 C=dict(o='33191a',o2='5b3028',f0='7a4730',f1='955839',f2='b9774c',f3='cb8d5e',f4='dda678',m1='dfb88c',m2='f8dfb8',m3='fff0d6',i1='c96f8c',i2='ee9bb0',i3='ffc4d4',h1='a93d6c',h2='d95a8d',h3='ff94bf',h4='ffd6e6',n='2a1416',w='ffffff',r='f0568c',c='f58a92',
  k0='8a5226',k1='b06f35',k2='d9954e',k3='f0b46c',k4='ffd9a0',b='6a3b25',b2='4a2517',b3='8f5a3c',u1='6fb7e8',u2='bfe3f5',y='ffd98a',y2='e0a94a',g='9cc49f',v='b98ae0',cr='fff8ee',cr2='ecdcd6',cr3='d3bdb8',gr='6b4a5a',t1='c24a7c')
@@ -66,7 +66,7 @@ EYES={'open':['..nnnnnn..','.nnnnnnnn.','nnwwwnnnnn','nnwwwnnnnn','nnwwwnnnnn','
 MO={'cat':['n....n....n','nn..nnn..nn','.nnnn.nnnn.'],'smile':['n.........n','nn.......nn','.nnnnnnnnn.'],'open':['nnnnnnnnnnn','nrrrrrrrrrn','.nrrrrrrrn.','.nrrcccrrn.','..nncccnn..','....nnn....'],'big':['nnnnnnnnnnnnn','nwwwwwwwwwwwn','nrrrrrrrrrrrn','.nrrrrrrrrrn.','.nrrcccccrrn.','..nncccccnn..','....nnnnn....'],'o':['.nnn.','nrrrn','nrrrn','nrrrn','.nnn.'],'frown':['..nnnnnnn..','.nn.....nn.','nn.......nn'],'wob':['.nn...nn...','nnnn.nnnn.n','n..nnn..nnn'],'flat':['nnnnnnn'],'tiny':['nnnn'],'cry':['..nnnnnnn..','.nrrrrrrrn.','nrrrrrrrrrn','nrrcccccrrn','nnnnnnnnnnn'],'tongue':['n....n....n','nn..nnn..nn','.nnnncnnnn.','....ccc....','....ccc....','.....c.....'],'grit':['.nnnnnnnnn.','nwwnwwnwwwn','nnnnnnnnnnn','nwwnwwnwwwn','.nnnnnnnnn.'],'chew':['.nnn..nn...','n..nnnnnn..']}
 def ear(cx,cy,r=9.4,s=1): z=L(); ball(z,cx,cy,r,r,['f1','f2']); z.out(); z.el(cx+.4,cy+1.4,r*.56,r*.58,'i1'); z.el(cx+.7,cy+2,r*.48,r*.47,'i2'); return z
 def bear(hx_=0,hy=0,sq=0,fx=0,fy=0,e='open',er=None,m='cat',tilt=0,ears=(0,0),phones=True,body=True,bx=0,by=0,cheek=True,arms=(),front=(),hair=0,bsq=0,scarf=None):
-    z=L(); cx,cy=39.5+hx_*.8,41+hy*.8+sq
+    z=L(); cups=[]; cx,cy=39.5+hx_*.8,41+hy*.8+sq
     if body:
         b=L(); c=39.5+bx; t=64.5+by; ball(b,c,t+14+bsq,18+bsq,17-bsq,['f1','f1','f2'],2.4); b.a[min(79,round(t+16)):]=0; b.out(); b.el(c,t+17,8.6,13,'m1',clip=b.on&(b.a[...,0]!=RGB['o'][0])); b.el(c-.5,t+17.5,7.4,12.4,'m2',clip=b.on&(b.a[...,0]!=RGB['o'][0])); z.over(b)
     for a in arms: z.over(arm(*a))
@@ -77,7 +77,7 @@ def bear(hx_=0,hy=0,sq=0,fx=0,fy=0,e='open',er=None,m='cat',tilt=0,ears=(0,0),ph
     h=L(); X=lambda y: cx+sh(y)
     for i,(c,dx,dy,k) in enumerate((('f0',0,0,1),('f1',-.4,-.7,.975),('f2',-1.2,-2,.92),('f3',-3.5,-5,.7))):
         h.m((np.abs((XX-cx-dx-sh(YY))/(rx*k*(1+.05*np.clip((YY-cy)/ry,-1,1))))**2.35+np.abs((YY-cy-dy)/(ry*k))**2.35)<=1,c)
-    dith=((XX+YY)%2==0); f3=(h.a[...,0]==RGB['f3'][0])&h.on; inner=(np.abs((XX-cx+3.5-sh(YY))/(rx*.6))**2.3+np.abs((YY-cy+5)/(ry*.58))**2.3)<=1; h.m(f3&~inner&dith,'f2')
+    dith=((XX+YY)%2==0); f3=(h.a[...,0]==RGB['f3'][0])&h.on; inner=(np.abs((XX-cx+3.5-sh(YY))/(rx*.6))**2.3+np.abs((YY-cy+5)/(ry*.58))**2.3)<=1; DITH and h.m(f3&~inner&dith,'f2')
     h.out(); mask=h.on
     for (a,b_) in((-19,-13),(-18,-14),(-17,-15),(-16,-16),(-15,-16),(-20,-11),(-20,-10)): h.px(X(cy+b_)+a,cy+b_,'f4')
     # hair
@@ -95,8 +95,11 @@ def bear(hx_=0,hy=0,sq=0,fx=0,fy=0,e='open',er=None,m='cat',tilt=0,ears=(0,0),ph
         for s in(-1,1): xx,yy=round(X(cy+6)+fx+s*20-2.5),round(cy+8+fy); z.art(xx,yy,['.ccc.','ccccc','.ccc.'])
     if phones:
         for s in(-1,1):
-            q=L(); a=X(cy+1)+s*(rx+.5); q.el(a,cy+1,5.8,11,'h2',2.4); q.el(a-.6,cy,4.8,9.6,'h3',2.3); q.el(a-1.8,cy-3,1.7,4.2,'h4',2); q.out(); z.over(q)
-    for a in front: z.over(arm(*a))
+            q=L(); a=max(7.5,min(71.5,X(cy+1)+s*(rx+.5))); q.el(a,cy+1,5.8,11,'h2',2.4); q.el(a-.6,cy,4.8,9.6,'h3',2.3); q.el(a-1.8,cy-3,1.7,4.2,'h4',2); q.out(); z.over(q); cups.append(q)
+    for a in front:
+        a=list(a)
+        if phones and abs(a[2]-39.5)>20 and a[3]<54: a[3]=11+(a[3]-20)*.5 if a[3]<45 else 60   # beside the ear or under the cup, never on it
+        z.over(arm(*a)); [z.over(c) for c in cups if abs(a[2]-39.5)>20]
     return z
 def arm(x0,y0,x1,y1,mx=None,my=None,pad=False,w=4.2):
     z=L(); mx=(x0+x1)/2 if mx is None else mx; my=(y0+y1)/2 if my is None else my; P=[((1-t)**2*x0+2*t*(1-t)*mx+t*t*x1,(1-t)**2*y0+2*t*(1-t)*my+t*t*y1) for t in np.linspace(0,1,14)]
