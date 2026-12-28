@@ -75,7 +75,7 @@ export function readPlan(guild, actor, plan) {
     } else if (o.do === 'new-role') { str(o.name, 100, 'name'); if (o.color !== undefined) colour(o.color); newRef(o.ref, 'role', o.name); perms(o.permissions || [], {}); gains(refs[o.ref], [], o.permissions || []); lines.push(`➕ role **@${o.name}**`); }
     else if (o.do === 'new-channel') { str(o.name, 100, 'name'); if (!Object.hasOwn(MAKE, o.type)) bad(`step ${n}: type is text, voice or category`); if (o.parent) chan(o.parent); if (o.topic !== undefined && o.topic !== null) str(o.topic, 1024, 'topic'); newRef(o.ref, 'channel', o.name); lines.push(`➕ ${o.type} **#${o.name}** (hidden until its rules are set)`); }
     else if (o.do === 'role-order' || o.do === 'channel-order') { if (!Array.isArray(o.ids) || !o.ids.length || o.ids.length > 250 || new Set(o.ids).size !== o.ids.length) bad(`step ${n}: ids isn't right`); for (const id of o.ids) o.do === 'role-order' ? mine(role(id)) : chan(id); lines.push(o.do === 'role-order' ? `↕️ order of ${o.ids.length} roles` : `↕️ order of ${o.ids.length} channels`); }
-    else if (o.do === 'setting') { const flat = JSON.stringify(o.value ?? null); if (!/"@[a-z0-9_-]+"/.test(flat)) setSafe(guild, actor, trial, str(o.path, 80, 'path'), byName(guild, o.value)); else str(o.path, 80, 'path'); lines.push(`🧸 bear: \`${o.path}\` → ${cut(flat, 90)}`); }
+    else if (o.do === 'setting') { const flat = JSON.stringify(o.value ?? null), miss = JSON.stringify(byName(guild, o.value) ?? null).match(/"name:([^"]+)"/); if (miss) bad(`step ${n}: no role or channel called ${cut(miss[1], 40)}`); if (!/"@[a-z0-9_-]+"/.test(flat)) setSafe(guild, actor, trial, str(o.path, 80, 'path'), byName(guild, o.value)); else str(o.path, 80, 'path'); lines.push(`🧸 bear: \`${o.path}\` → ${cut(flat, 90)}`); }
     else if (o.do === 'delete-role') { const r = mine(role(o.id)); if (r.kind || r.managed || r.id === everyone) bad(`step ${n}: @${r.name} can't be removed`); gone.push(`@${r.name} (${r.members.size})`); }
     else if (o.do === 'delete-channel') { const c = chan(o.id); if (c.kind || ![0, 2].includes(c.type)) bad(`step ${n}: that channel can't go`); empty.push('#' + c.name); }
     else if (o.do === 'post') { const c = chan(o.channel); if (!SIGNS.includes(o.sign)) bad(`step ${n}: sign`); if (o.text) str(o.text, 3000, 'text'); if (o.with !== undefined && !['verify', 'ticket', 'roles'].includes(o.with)) bad(`step ${n}: with`); if (o.with === 'roles') { if (!Array.isArray(o.roles) || !o.roles.length || o.roles.length > 25) bad(`step ${n}: roles`); for (const x of o.roles) { const q = mine(role(x.id)); str(x.label, 80, 'label'); if (q.managed || (!q.kind && names(q.permissions).some(y => STRONG.includes(y) || y === 'Administrator'))) bad(`step ${n}: @${q.name} can't be on a panel`); } } lines.push(`📌 **#${c.name}**: the "${o.sign}" picture${o.text ? ' with a text' : ''}${o.with ? { verify: ', and the verify button', ticket: ', and the ticket button', roles: `, and ${o.roles?.length} role buttons` }[o.with] : ''}`); }
@@ -143,11 +143,14 @@ const SIGNS = ['start', 'roles', 'music', 'help', 'commands', 'photos', 'gifts']
 const flatParts = m => JSON.stringify(m.components?.map(y => y.toJSON?.() ?? y) || []);
 export const isSign = m => new RegExp(`/(?:${SIGNS.join('|')})\\.gif`).test(flatParts(m)); // bear doesn't react to its own signs
 const drop = async (c, ids) => { for (const m of ids || []) { await c?.messages.fetch(m).then(x => x.delete()).catch(() => { }); db.run('DELETE FROM rolepanels WHERE message = ?', m); } };
+export const live = { view: null }; // regulars.js: the list of who is listening, it hangs under a sign and moves with it
+const liveOf = g => db.kvGet('live:' + g.id, null), busySigns = new Set();
 async function post(guild, c, o, quiet) {
   const key = `signs:${guild.id}`, spot = c.id + ':' + o.sign, ids = [], ch = quiet ? { id: c.id, guild, send: p => c.send({ ...p, flags: Number(p.flags || 0) | SILENT }) } : c;
   try {
     ids.push((await ch.send(boxed(o.text || '\u200b', new AttachmentBuilder(kitFile(`signs/${o.sign}.gif`), { name: o.sign + '.gif' }), { top: true }))).id);
     if (o.with === 'verify') ids.push((await postVerify(ch)).id); if (o.with === 'ticket') ids.push((await postTicketPanel(ch)).id); if (o.with === 'roles') ids.push((await postPanel(guild, ch, o.title || 'pick your roles', o.roles)).id);
+    if (o.live && live.view) { const v = live.view(guild), m = await ch.send(v).catch(() => ch.send(live.view(guild, false))); ids.push(m.id); db.kvSet('live:' + guild.id, { channel: c.id, message: m.id }); }
   } catch (e) { await drop(c, ids); throw e; } // half a sign helps nobody: the old one stays
   const all = db.kvGet(key, {}), before = all[spot]; all[spot] = ids; db.kvSet(key, all); await drop(c, before); // the new one is there before the old one goes
   if (o.with === 'verify' && !quiet) { // bear's older verify messages in this channel would only confuse people
@@ -156,25 +159,41 @@ async function post(guild, c, o, quiet) {
   return { do: 'posted', channel: c.id, spot, ids };
 }
 // what a sign that hangs somewhere says and has, read from the messages themselves
-function readSign(sign, ms) {
+function readSign(sign, all, lid) {
+  const ms = all.filter(m => m.id !== lid);
   const say_ = l => { for (const x of l || []) { if (x.type === 10) return x.content; const y = x.components && say_(x.components); if (y) return y; } return ''; }, o = { sign, text: say_(JSON.parse(flatParts(ms[0]))) };
+  if (all.length > ms.length) o.live = true;
   if (ms[1]) { const p = db.get('SELECT * FROM rolepanels WHERE message = ?', ms[1].id), t = flatParts(ms[1]); if (p) Object.assign(o, { with: 'roles', title: p.title, roles: JSON.parse(p.roles) }); else if (/"custom_?id":"verify"/i.test(t)) o.with = 'verify'; else if (/"custom_?id":"tk:/i.test(t)) o.with = 'ticket'; else return null; }
   return o;
+}
+/** the list needs a place: under the sign of that channel, or under a new one */
+export async function signWithLive(g, c, sign, text) {
+  if (busySigns.has(g.id)) return; busySigns.add(g.id);
+  try {
+    const at = Object.entries(db.kvGet('signs:' + g.id, {})).find(([k]) => k.startsWith(c.id + ':')); let o = null;
+    if (at) { const ms = []; for (const x of at[1]) { const m = await c.messages.fetch(x).catch(() => null); if (m) ms.push(m); } if (ms.length && isSign(ms[0])) o = readSign(at[0].split(':')[1], ms, liveOf(g)?.message); }
+    await post(g, c, { ...(o || { sign, text }), live: true }, true);
+  } finally { busySigns.delete(g.id); }
+}
+export async function dropLive(g) {
+  const s = liveOf(g); if (!s) return; await drop(g.channels.cache.get(s.channel), [s.message]); db.kvSet('live:' + g.id, null);
+  const a = db.kvGet('signs:' + g.id, {}); for (const k of Object.keys(a)) a[k] = a[k].filter(x => x !== s.message); db.kvSet('signs:' + g.id, a);
 }
 const moved = new Map(), HOUR = 3600e3, CALM = 5 * 60e3;
 /** signs back to the bottom: at most once an hour in each channel, without a notification, and never in the middle of a conversation */
 export async function signsDown(now = Date.now()) {
   let n = 0; for (const g of B.client.guilds.cache.values()) {
-    if (running.has(g.id)) continue;
+    if (running.has(g.id) || busySigns.has(g.id)) continue; busySigns.add(g.id); const lid = liveOf(g)?.message; try {
     for (const [spot, ids] of Object.entries(db.kvGet('signs:' + g.id, {}))) try {
       if (now - (moved.get(spot) || 0) < HOUR - 60e3) continue; const [cid, sign] = spot.split(':'), c = g.channels.cache.get(cid); if (!c || !SIGNS.includes(sign)) continue;
       const last = [...(await c.messages.fetch({ limit: 10 })).values()].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? 1 : -1)), me = B.client.user.id;
       for (const m of last) if (m.type === 6 && m.author?.id === me) { await m.delete().catch(() => { }); last.splice(last.indexOf(m), 1); } // "bear pinned a message"
       if (!last.length || ids.includes(last[0].id)) continue; if (now - (last[0].createdTimestamp || 0) < CALM) continue; // people are talking: the next look is in ten minutes
-      const ms = []; let gone = false; for (const x of ids) { const m = await c.messages.fetch(x).catch(e => { if (e?.code === 10008) gone = true; else throw e; }); if (m) ms.push(m); }
+      const ms = []; let gone = false; for (const x of ids) { const m = await c.messages.fetch(x).catch(e => { if (e?.code === 10008) gone = gone || x !== lid; else throw e; }); if (m) ms.push(m); }
       if (gone) { const a = db.kvGet('signs:' + g.id, {}); delete a[spot]; db.kvSet('signs:' + g.id, a); continue; } // somebody deleted it on purpose: it doesn't come back
-      const o = readSign(sign, ms); if (!o) continue; await post(g, c, o, true); moved.set(spot, now); n++;
+      const o = readSign(sign, ms, lid); if (!o) continue; await post(g, c, o, true); moved.set(spot, now); n++;
     } catch (e) { moved.set(spot, now); log.warn('[signs]', e.message); }
+    } finally { busySigns.delete(g.id); }
   }
   return n;
 }

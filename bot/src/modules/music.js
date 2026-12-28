@@ -22,6 +22,7 @@ import { searchLibrary, libTrack, libAlbum, libArtist, AUDIO } from '../library.
 const CACHE = path.join(config.dataDir, 'cache');
 fs.mkdirSync(CACHE, { recursive: true });
 export const players = new Map(); // guildId → Player
+export const games = new Map();   // guildId → a running /guess game (it needs the voice channel for itself)
 
 /* ---------------- getting songs ---------------- */
 const NO_STREAMING = /(?:music\.apple\.com|deezer\.com|tidal\.com)/i;
@@ -167,6 +168,7 @@ const get = guild => players.get(guild.id);
 async function needVoice(i, join = true) {
   const vc = i.member.voice.channel;
   if (!vc) { fail(i, 'Join a voice channel first.'); return null; }
+  if (games.has(i.guild.id)) { fail(i, 'A round of `/guess` is running. Wait until it\'s over.'); return null; }
   const p = get(i.guild);
   if (p?.channel && p.channel.id !== vc.id && p.current && !isOwner(i.user.id) && !i.member.permissions.has(P.MoveMembers)) { fail(i, `I'm already playing in ${p.channel}.`); return null; }
   if (!vc.joinable || !vc.speakable) { fail(i, `I can't join or speak in ${vc}.`); return null; }
@@ -180,6 +182,7 @@ function canControl(i) {
   return p;
 }
 export async function enqueue(guild, vc, textChannel, tracks, playNext = false) {
+  if (games.has(guild.id)) throw new Error('a round of /guess is running');
   let p = get(guild); if (!p) { p = new Player(guild); players.set(guild.id, p); }
   p.stopping = false; p.text = textChannel || p.text;
   await p.connect(vc);

@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS applications (id INTEGER PRIMARY KEY AUTOINCREMENT, g
 CREATE TABLE IF NOT EXISTS confessions (id INTEGER PRIMARY KEY AUTOINCREMENT, guild TEXT, num INTEGER, user TEXT, message TEXT, at INTEGER);
 CREATE TABLE IF NOT EXISTS feeds (id INTEGER PRIMARY KEY AUTOINCREMENT, guild TEXT, channel TEXT, url TEXT, name TEXT, text TEXT, seen TEXT, errors INTEGER DEFAULT 0, at INTEGER);
 CREATE TABLE IF NOT EXISTS npvotes (message TEXT, user TEXT, v TEXT, at INTEGER, PRIMARY KEY (message, user));
+CREATE TABLE IF NOT EXISTS chanstats (guild TEXT, channel TEXT, day TEXT, n INTEGER DEFAULT 0, PRIMARY KEY (guild, channel, day));
 CREATE TABLE IF NOT EXISTS stats (guild TEXT, day TEXT, msgs INTEGER DEFAULT 0, joins INTEGER DEFAULT 0, leaves INTEGER DEFAULT 0, PRIMARY KEY (guild, day));
 `);
 
@@ -96,6 +97,7 @@ export const DEFAULTS = {
   apply: { open: false, channel: null, role: null, title: 'staff application', questions: ['How old are you and where are you from?', 'Why do you want to join the team?', 'What experience do you have?'], cooldownDays: 14 },
   confess: { channel: null },
   counters: [],
+  auto: { question: null, songs: null, live: null, summary: false, helper: false }, // things bear does by itself (regulars.js)
 };
 
 function merge(base, over) {

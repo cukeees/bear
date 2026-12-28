@@ -25,7 +25,7 @@ export const work = { clip }; // the tests put a pretend download here
 export async function handle(msg) {
   if (!msg.guild || msg.author.bot || msg.system || msg.webhookId || msg.bearRemoved) return false;
   const c = settings(msg.guild).clips; if (!c.enabled || c.ignoreChannels.includes(msg.channelId) || c.ignoreChannels.includes(msg.channel.parentId)) return false;
-  if (settings(msg.guild).counting.channel === msg.channelId) return false;
+  if (settings(msg.guild).counting.channel === msg.channelId || settings(msg.guild).auto.songs === msg.channelId) return false; // song of the week: links stay, people vote on them
   const list = linksIn(msg.content); if (!list.length || list.length > 3) return false;
   const me = msg.guild.members.me, may = msg.channel.permissionsFor(me); if (!may?.has(P.SendMessages) || !may.has(P.AttachFiles)) return false;
   const key = msg.guild.id + ':' + msg.author.id, times = (recent.get(key) || []).filter(t => Date.now() - t < 60e3); if (times.length >= 5) return false; recent.set(key, [...times, Date.now()]);

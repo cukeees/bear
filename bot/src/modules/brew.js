@@ -10,6 +10,7 @@ import { log } from '../log.js';
 import { glow, load } from '../glow.js';
 import { coverFor } from '../covers.js';
 import { bar, barColour, face } from '../icons.js';
+import { entry } from './regulars.js';
 import { scanLibrary, searchLibrary, libCount, libState } from '../library.js';
 import { brewKey, newCode, connectUrl, waitForConnect } from '../brew-link.js';
 
@@ -123,7 +124,7 @@ export function register() {
     await i.deferReply(hush ? { flags: 64 } : {});
     const n = await withOwnCover(i.user.id, quick);
     if (!n || n.idle) return say(i, n ? 'You aren\'t playing anything on Brew right now.' : 'Brew signed bear out. Type `/np` again to link your account.', { color: COLOR.info });
-    return say(i, await nowMessage(i.user, n));
+    const m = await say(i, await nowMessage(i.user, n)); if (!hush && m?.id && i.guild) await entry(i.guild, i.channelId, m.id, i.user.id, true); // it can win the song of the week
   }, { anywhere: true });
   B.slash(new S().setName('brew').setDescription('Brew ☕ cukees\' music player')
     .addSubcommand(s => s.setName('nowplaying').setDescription('What someone is listening to on Brew').addUserOption(o => o.setName('user').setDescription('Who (default: you)')))
