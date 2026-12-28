@@ -8,7 +8,7 @@ import { isOwner } from './config.js';
 import { log } from './log.js';
 import { hierarchy, giveable, parseTime, dur, cut, embed } from './util.js';
 import { addCase, warnEscalate, lockdown } from './modules/moderation.js';
-import { levelOf, setLevel, resetLevels, weekTop } from './modules/levels.js';
+import { levelOf, setLevel, syncRoles, resetLevels, weekTop } from './modules/levels.js';
 import { startGiveaway, endGiveaway, answerSuggestion } from './modules/community.js';
 import { postVerify } from './modules/welcome.js';
 import { postTicketPanel } from './modules/tickets.js';
@@ -158,7 +158,7 @@ const OPS = {
     const g = guild.id, by = { xp: 'xp', msgs: 'msgs', voice: 'voice' }[q.sort] || 'xp', rows = q.sort === 'week' ? weekTop(g, PER).map(r => ({ ...db.get('SELECT * FROM levels WHERE guild = ? AND user = ?', g, r.user), week: r.v, user: r.user })) : db.all(`SELECT * FROM levels WHERE guild = ? ORDER BY ${by} DESC LIMIT ${PER} OFFSET ${page(q) * PER}`, g);
     return { total: q.sort === 'week' ? rows.length : db.get('SELECT COUNT(*) AS n FROM levels WHERE guild = ?', g).n, per: PER, rows: rows.map(r => ({ user: r.user, xp: r.xp || 0, msgs: r.msgs || 0, voice: r.voice || 0, week: r.week, ...levelOf(r.xp || 0) })), who: await names(guild, rows.map(r => r.user)) };
   },
-  async level({ guild, q }) { const n = q.level != null ? Math.floor(+q.level) : null; if (!(n >= 0 && n <= 500)) bad('give a level from 0 to 500'); const r = setLevel(guild.id, id(q.id), { level: n }); return { say: `Level ${r.level} (${r.xp} XP).` }; },
+  async level({ guild, q }) { const n = q.level != null ? Math.floor(+q.level) : null; if (!(n >= 0 && n <= 500)) bad('give a level from 0 to 500'); const r = setLevel(guild.id, id(q.id), { level: n }), m = await guild.members.fetch(id(q.id)).catch(() => null), x = m && !m.user.bot ? await syncRoles(m, r.level, { down: true }) : null; return { say: `Level ${r.level} (${r.xp} XP).${x?.failed.length ? ' I couldn\'t change a level role: my role has to be above it.' : ''}` }; },
   async levelreset({ guild, q }) { if (q.all) { if (q.confirm !== guild.name) bad('type the name of the server to confirm'); resetLevels(guild.id); return { say: 'Everyone starts from 0.' }; } resetLevels(guild.id, id(q.id)); return { say: 'Reset.' }; },
   /* posts */
   async post({ guild, actor, need, q }) {

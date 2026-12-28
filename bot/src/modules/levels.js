@@ -5,12 +5,26 @@ import { glowing } from '../box.js';
 import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType } from 'discord.js';
 import { B } from '../bear.js';
 import { db, settings, update, DAY } from '../db.js';
+import { log } from '../log.js';
 import { embed, ok, fail, say, fill, num, rand, dur, COLOR, giveable } from '../util.js';
 
 export const need = lvl => 5 * lvl * lvl + 50 * lvl + 100; // XP from one level to the next
 const TOP = 1000, MAXXP = 1e10; // more than anyone can reach; keeps a wrong setting from making this endless
 export function levelOf(xp) { xp = Math.min(MAXXP, Math.max(0, +xp || 0)); let l = 0; while (l < TOP && xp >= need(l)) { xp -= need(l); l++; } return { level: l, into: xp, next: need(l) }; }
 const row = (g, u) => db.get('SELECT * FROM levels WHERE guild = ? AND user = ?', g, u) || { xp: 0, level: 0, msgs: 0, last: 0, voice: 0 };
+
+// (1.10.1) The level roles somebody should have. Used when they level up, and when a level is given by hand (/levels set, givexp, the
+// dashboard): that only wrote the number before, so the role came with the next level-up or never.
+// down: also take the roles of levels they no longer have (only when somebody changed the level on purpose)
+export async function syncRoles(member, level, { down = false } = {}) {
+  const g = member.guild, s = settings(g).levels, all = Object.entries(s.rewards || {}).map(([l, role]) => [+l, role]).sort((a, b) => a[0] - b[0]).filter(([, r]) => g.roles.cache.has(r));
+  const earned = all.filter(([l]) => l <= level).map(([, r]) => r), keep = new Set(s.stack ? earned : earned.slice(-1)), out = { any: all.length > 0, added: [], removed: [], failed: [] };
+  const drop = new Set([...(s.stack ? [] : earned), ...(down ? all.filter(([l]) => l > level).map(([, r]) => r) : [])].filter(r => !keep.has(r)));
+  const go = async (r, add) => { try { await member.roles[add ? 'add' : 'remove'](r, 'level reward'); out[add ? 'added' : 'removed'].push(r); } catch (e) { out.failed.push(r); log.warn(`[levels] ${g.name}: couldn't ${add ? 'give' : 'take'} @${g.roles.cache.get(r)?.name}: ${e.message}`); } };
+  for (const r of keep) if (!member.roles.cache.has(r)) await go(r, true);
+  for (const r of drop) if (member.roles.cache.has(r)) await go(r, false);
+  return out;
+}
 
 // kind: "text" = a message that counted (starts the waiting time), "voice" = a minute in a voice channel. (1.1) Voice no longer
 // counts as a message and no longer uses up the waiting time for messages.
@@ -21,15 +35,10 @@ async function giveXp(member, amount, channel, kind) {
   const r = row(g.id, member.id), xp = Math.min(MAXXP, r.xp + got), { level } = levelOf(xp), text = kind === 'text';
   db.run('INSERT INTO levels (guild, user, xp, level, msgs, last, voice) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (guild, user) DO UPDATE SET xp = excluded.xp, level = excluded.level, msgs = msgs + excluded.msgs, voice = voice + excluded.voice, last = CASE WHEN excluded.last > 0 THEN excluded.last ELSE last END', g.id, member.id, xp, level, text ? 1 : 0, text ? Date.now() : 0, text ? 0 : 1);
   if (got > 0) db.run('INSERT INTO xpday (guild, user, day, xp) VALUES (?, ?, ?, ?) ON CONFLICT (guild, user, day) DO UPDATE SET xp = xp + excluded.xp', g.id, member.id, DAY(), got);
-  if (level <= r.level) return;
+  if (level <= r.level) { if (text) await healRoles(member, level); return; }
   // rewards
   const rewards = Object.entries(s.rewards).map(([l, role]) => [+l, role]).sort((a, b) => a[0] - b[0]);
-  const earned = rewards.filter(([l]) => l <= level).map(([, role]) => role).filter(x => g.roles.cache.has(x));
-  if (earned.length) {
-    const keep = s.stack ? earned : earned.slice(-1), drop = s.stack ? [] : earned.slice(0, -1);
-    await member.roles.add(keep.filter(x => !member.roles.cache.has(x)), 'level reward').catch(() => { });
-    if (drop.length) await member.roles.remove(drop.filter(x => member.roles.cache.has(x))).catch(() => { });
-  }
+  await syncRoles(member, level);
   if (!s.announce) return;
   const target = s.channel ? g.channels.cache.get(s.channel) : channel;
   if (!target?.isTextBased()) return; const words = fill(s.message, member, { level }), role = rewards.findLast(([l]) => l > r.level && l <= level)?.[1];
@@ -37,6 +46,19 @@ async function giveXp(member, amount, channel, kind) {
     const file = await levelCard(member.user, nameOf(member.user, member), level); if (file && await target.send(boxed(words, file, { users: [member.id] })).then(() => true, () => false)) return;
   }
   await target.send({ content: words, allowedMentions: { users: [member.id] } }).catch(() => { });
+}
+
+// somebody who writes and misses the role of their level gets it. At most once an hour each, so a role bear can't give doesn't fill the log.
+const healed = new Map();
+async function healRoles(member, level) {
+  const k = member.guild.id + ':' + member.id; if (Date.now() - (healed.get(k) || 0) < 3600e3) return;
+  if (healed.size > 5000) healed.clear(); healed.set(k, Date.now()); await syncRoles(member, level);
+}
+/** what to say about the roles after a level was changed by hand */
+export function rolesSay(r) {
+  const n = l => l.map(x => `<@&${x}>`).join(', ');
+  if (!r) return ''; if (!r.any) return '\nNo level roles are connected yet: `/levels connect` does it.';
+  return `${r.added.length ? `\nGot ${n(r.added)}.` : ''}${r.removed.length ? `\nLost ${n(r.removed)}.` : ''}${r.failed.length ? `\n⚠️ I couldn't change ${n(r.failed)}. My role has to be above it, and I need Manage Roles.` : ''}`;
 }
 
 export const weekTop = (g, n) => db.all('SELECT user, SUM(xp) AS v FROM xpday WHERE guild = ? AND day > ? GROUP BY user ORDER BY v DESC LIMIT ?', g, new Date(Date.now() - 7 * 86400e3).toISOString().slice(0, 10), n);
@@ -134,7 +156,8 @@ export function register() {
     if (sub === 'set' || sub === 'givexp') {
       const u = i.options.getUser('user'), r = row(i.guild.id, u.id);
       const n = setLevel(i.guild.id, u.id, sub === 'set' ? { level: i.options.getInteger('level') } : { xp: r.xp + i.options.getInteger('xp') });
-      return ok(i, `${u} is now level ${n.level} (${num(n.xp)} XP).`);
+      if (!i.deferred && !i.replied) await i.deferReply(); const m = u.bot ? null : await i.guild.members.fetch(u.id).catch(() => null);
+      return ok(i, `${u} is now level ${n.level} (${num(n.xp)} XP).${m ? rolesSay(await syncRoles(m, n.level, { down: true })) : ''}`);
     }
     if (sub === 'reset') { const u = i.options.getUser('user'); resetLevels(i.guild.id, u?.id); return ok(i, u ? `Reset ${u}.` : 'Reset everyone\'s levels.'); }
   });
