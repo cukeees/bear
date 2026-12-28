@@ -216,7 +216,7 @@ export async function ideas(now = new Date()) {
   const fit = seasonal(now); if (!fit.length) return 0; let n = 0;
   for (const g of B.client.guilds.cache.values()) {
     const k = 'ideas:' + g.id, s = db.kvGet(k, {}), tag = fit.join() + (now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear()); if (s.off || s.last === tag) continue; if (!db.kvGet('undo:' + g.id, []).length && !isOwner(g.ownerId)) continue; // only servers bear takes care of
-    db.kvSet(k, { ...s, last: tag }); const o = await B.client.users.fetch(g.ownerId).catch(() => null); if (o && await o.send(await choices(g, fit)).catch(() => null)) n++;
+    db.kvSet(k, { ...s, last: tag }); const o = await B.client.users.fetch(g.ownerId).catch(() => null); if (o && await o.send(await choices(g, fit)).then(() => true, () => false)) n++;
   }
   return n;
 }

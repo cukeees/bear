@@ -71,17 +71,17 @@ def rays(c,a,b,t,n=12):
 def put(c,q,y=13): 
     c.spr(q,6,y); 
     if y+40<Q: pass
-def ic_cafe(t): c=Cv(Q,Q); rays(c,'ff9cc4','ffb3d1',t); put(c,rig(hx=s1(t,12,1.4),hy=[0,1,1,0][t%4],tilt=s1(t,12,2),e='open' if t not in(6,) else 'joy',m='smile')); return c
+def ic_cafe(t): c=Cv(Q,Q); rays(c,'ff9cc4','ffb3d1',t); put(c,rig(hx=s1(t,12,3),hy=[2,0,-1,0][t%4],sq=[2,0,-1,0][t%4],tilt=s1(t,12,4),ear=([1,-1,-2,0][t%4],)*2,e='joy' if 4<t<9 else 'open',m='big')); return c
 def ic_winter(t):
-    c=Cv(Q,Q); c.grad(0,0,Q,Q,'2b3f7a','7fa8dd',5); random.seed(1); put(c,rig(e='joy' if t in(4,5,6) else 'open',m='big',ear=(s1(t,12),-s1(t,12))))
+    c=Cv(Q,Q); c.grad(0,0,Q,Q,'2b3f7a','7fa8dd',5); random.seed(1); put(c,rig(hx=s1(t,12,2),hy=[1,0,-1,0][t%4],sq=[1.6,0,-1,0][t%4],tilt=s1(t,12,3),e='joy' if t in(4,5,6,7) else 'open',m='big',ear=(s1(t,6,1.5),-s1(t,6,1.5))))
     for i in range(26): x=(random.randrange(Q)+round(s1(t,12,1.5,i/9)))%Q; y=(random.randrange(54)+t*54//12*(1+i%2))%54-1; not(14<x<38 and 24<y<44) and c.rect(x,y,1+(i%3==0),1+(i%3==0),'ffffff')
     return c
 def ic_vinyl(t):
     c=Cv(Q,Q,'7a3f8f'); c.ell(25.5,25.5,25,25,'1a1114')
     for r in(24,21,18): 
         for a in range(0,360,2): c.put(25.5+r*math.cos(math.radians(a)),25.5+r*math.sin(math.radians(a)),'5a464c' if (a+t*15)%180<34 else '30242a')
-    put(c,rig(hx=s1(t,12,2),hy=[0,1,2,1][t%4],tilt=s1(t,12,4),e='shut',m='cat')); return c
-def ic_cookie(t): c=Cv(Q,Q); rays(c,'8a4f38','7a4230',t); c.spr(ck('joy' if t%12<7 else 'bead','sing' if t%12<7 else 'cat',r=17.5,cy=20,cx=19.5+s1(t,12,1),ang=s1(t,12,9)),6,6); return c
+    put(c,rig(hx=s1(t,12,3),hy=[0,1,3,1][t%4],sq=[0,.8,2,.8][t%4],tilt=s1(t,12,4),ear=([1,0,-1,0][t%4],)*2,e='shut',m='open' if t%4==2 else 'cat')); return c
+def ic_cookie(t): c=Cv(Q,Q); rays(c,'8a4f38','7a4230',t); c.spr(ck('joy' if t%12<7 else 'bead','sing' if t%12<7 else 'cat',r=18.5,cy=20+[1,0,-1,0][t%4],sq=[1.5,0,-1,0][t%4],cx=19.5+s1(t,12,1),ang=s1(t,12,16)),6,6); return c
 def ic_night(t):
     c=Cv(Q,Q); c.grad(0,0,Q,Q,'1d1a3f','5a3f8a',5); random.seed(8); [((t//2+i)%5) and c.put(random.randrange(Q),random.randrange(30),'fff1c2') for i in range(22)]; c.ell(39,10,6,6,'fff1c2'); c.ell(42,8.5,5,5,'2b2550'); put(c,rig(hy=s1(t,12,1),e='shut',m='cat')); 
     for i in range(2): z=(t+i*6)%12; c.art(38+z//4,24-z,['###','.#.','###'],{'#':'fff8ee'}) if z<9 else 0
@@ -90,22 +90,22 @@ HRT=['.##.##.','#######','#######','.#####.','..###..','...#...']
 def ic_love(t):
     c=Cv(Q,Q); c.grad(0,0,Q,Q,'ffc2d9','f77fae',4); random.seed(4)
     for i in range(7): x=[2,42,9,36,24,45,0][i]; y=52-((t*5+i*9)%60); c.art(x,y,HRT,{'#':'fff8ee' if i%2 else 'e8336f'})
-    put(c,rig(e='heart',m='smile',sq=[0,1,1.6,.6][t%4])); return c
+    put(c,rig(e='heart',m='big',sq=[0,2,3,1][t%4],hy=[0,1,1,0][t%4],tilt=s1(t,12,3))); return c
 def ic_spring(t):
-    c=Cv(Q,Q); c.grad(0,0,Q,Q,'bfe8c8','8fd0a8',4); random.seed(6); put(c,rig(e='joy' if t%12>7 else 'open',m='cat',tilt=s1(t,12,2)))
+    c=Cv(Q,Q); c.grad(0,0,Q,Q,'bfe8c8','8fd0a8',4); random.seed(6); put(c,rig(e='joy' if t%12>6 else 'open',m='smile',hx=s1(t,12,2),hy=[1,0,-1,0][t%4],sq=[1.5,0,-1,0][t%4],tilt=s1(t,12,4)))
     for x,y in((13,13),(18,10)): c.art(x,y,['.#.','#o#','.#.'],{'#':'ffffff','o':'ffcc5c'})
     for i in range(12): x=(random.randrange(Q)+t*2)%Q; y=(random.randrange(56)+t*56//12)%56-2; not(14<x<38 and 24<y<44) and c.rect(x,y,2,1,'ff94bf' if i%2 else 'ffd6e6')
     return c
 def ic_summer(t): c=Cv(Q,Q); rays(c,'ffd76a','ffc53d',t); put(c,_sg(s1(t,12))); return c
-def _sg(h): q=rig(e='half',m='smile',ch=True,hx=h); q.over(_pr(_SH,9,18)); return q
+def _sg(h): q=rig(e='half',m='smirk',ch=True,hx=h*2,tilt=h*0); q.over(_pr(_SH,9+round(max(-1.5,min(1.5,h))),18)); return q
 def ic_spooky(t):
     c=Cv(Q,Q); c.grad(0,0,Q,Q,'3a1c4e','f08a3c',5); c.ell(38,12,8,8,'ffe9b0'); 
     for i in range(3): x=(i*19+t*52//12)%58-6; y=8+i*5+round(s1(t,6,1.5,i/3)); c.art(x,y,['#.....#','##.#.##','.#####.','..#.#..'] if (t+i)%2 else ['...#...','.#####.','##.#.##','#.....#'],{'#':'1d1030'})
-    put(c,rig(e='open',m='open')); return c
+    put(c,rig(e='wide' if t%12<6 else 'open',m='scream' if t%12<6 else 'open',hx=[0,1,0,-1][t%4]*2 if t%12<6 else 0,hy=-1 if t%12<6 else 1)); return c
 IC=dict(cafe=ic_cafe,winter=ic_winter,vinyl=ic_vinyl,cookie=ic_cookie,night=ic_night,love=ic_love,spring=ic_spring,summer=ic_summer,spooky=ic_spooky)
 def icons():
     os.makedirs(KIT+'server',exist_ok=True)
-    for n,fn in IC.items(): F=[fn(t).img(10,(0,0,0)).crop((4,4,516,516)) for t in range(12)]; gif(KIT+f'server/{n}.gif',F,100,64); F[0].save(KIT+f'server/{n}.png',optimize=True)
+    for n,fn in IC.items(): oy=4 if n=='cookie' else 10; F=[fn(t).img(12,(0,0,0)).crop((54,oy*12-6,566,oy*12+506)) for t in range(12)]; gif(KIT+f'server/{n}.gif',F,85,64); F[0].save(KIT+f'server/{n}.png',optimize=True)
     S=Image.new('RGB',(5*250+20,2*290+10),(49,51,56)); d=ImageDraw.Draw(S); f=ImageFont.truetype(FT,30)
     for i,n in enumerate(IC): im=Image.open(KIT+f'server/{n}.png').convert('RGB').resize((220,220),Image.LANCZOS); m=Image.new('L',(880,880)); ImageDraw.Draw(m).ellipse((0,0,879,879),fill=255); S.paste(im,(25+i%5*250,15+i//5*290),m.resize((220,220),Image.LANCZOS)); d.text((135+i%5*250,258+i//5*290),f'{i+1} · {n}',font=f,anchor='mm',fill='#fff6ea')
     S.save(KIT+'server.png')
