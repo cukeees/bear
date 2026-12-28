@@ -11,7 +11,7 @@ function ff(args, input) {
     p.on('close', c => { clearTimeout(t); const b = Buffer.concat(out); if (c || !b.length) no(new Error('the picture can\'t be read')); else yes(b); }); p.stdin.end(input);
   });
 }
-async function load(src) { // an https address or a file on this computer
+export async function load(src) { // an https address or a file on this computer
   if (!src) return null; if (Buffer.isBuffer(src)) return src;
   try {
     if (!/^https:\/\//.test(src)) return /^https?:/.test(src) ? null : fs.readFileSync(src);

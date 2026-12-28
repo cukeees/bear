@@ -43,7 +43,7 @@ export const doorCard = shop => card('verify', null, { top: 'welcome to', sign: 
 export const birthdayCard = (user, name) => card('birthday', user, { top: 'happy birthday', name });
 
 /** a message in bear's box: text, the picture, buttons */
-export const boxed = (text, file, { rows = [], users = [], small, accent = 0xff8fc0 } = {}) => ({
+export const boxed = (text, file, { rows = [], users = [], small, accent = 0xff8fc0, top = false } = {}) => ({
   flags: MessageFlags.IsComponentsV2, files: file ? [file] : [], allowedMentions: { users },
-  components: [{ type: 17, accent_color: accent, components: [{ type: 10, content: text }, ...(file ? [{ type: 12, items: [{ media: { url: 'attachment://' + file.name } }] }] : []), ...(small ? [{ type: 10, content: '-# ' + small }] : []), ...rows] }],
+  components: [{ type: 17, accent_color: accent, components: [...(top ? [] : [{ type: 10, content: text }]), ...(file ? [{ type: 12, items: [{ media: { url: 'attachment://' + file.name } }] }] : []), ...(top ? [{ type: 10, content: text }] : []), ...(small ? [{ type: 10, content: '-# ' + small }] : []), ...rows] }],
 });

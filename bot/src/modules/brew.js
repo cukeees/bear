@@ -1,13 +1,14 @@
 // Brew ☕: what people are listening to (Discord status or a linked Brew account), the Brew library on this PC,
 // new Brew for Windows builds announced automatically, download links. Bug reports and requests are in reports.js.
-import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
+import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, AttachmentBuilder } from 'discord.js';
 import crypto from 'node:crypto';
 import { B } from '../bear.js';
 import { db, settings, update } from '../db.js';
 import { config, isOwner } from '../config.js';
 import { embed, ok, fail, say, clock, cut, esc, num, ts, COLOR, sleep } from '../util.js';
 import { log } from '../log.js';
-import { glow } from '../glow.js';
+import { glow, load } from '../glow.js';
+import { coverFor } from '../covers.js';
 import { bar, barColour, face } from '../icons.js';
 import { scanLibrary, searchLibrary, libCount, libState } from '../library.js';
 import { brewKey, newCode, connectUrl, waitForConnect } from '../brew-link.js';
@@ -48,16 +49,23 @@ export function voteRow(message) {
   const b = (k, e) => { const x = new ButtonBuilder().setCustomId('npv:' + k).setEmoji({ name: e }).setStyle(ButtonStyle.Secondary); return n[k] ? x.setLabel(String(n[k])) : x; };
   return new ActionRowBuilder().addComponents(b('f', '🔥'), b('t', '🗑️'));
 }
-export const draw = { glow }; // the tests can break this one
+export const draw = { glow, load, coverFor }; // the tests can break these
+// the picture of a song: the one that came with it, if it answers. Otherwise the same song is looked up. Songs from somebody's own files have a
+// picture that is only there for 15 minutes, so that one is sent along with the message instead of linked.
+async function pictureOf(n) {
+  const soon = /^https:\/\/cukees\.com\/cv\/n/.test(n.cover || ''), here = n.cover ? await draw.load(n.cover).catch(() => null) : null;
+  if (here) return soon ? { src: here, url: 'attachment://cover.jpg', files: [new AttachmentBuilder(here, { name: 'cover.jpg' })] } : { src: n.cover, url: n.cover };
+  const u = await draw.coverFor(n.title, n.artist).catch(() => null); return u ? { src: u, url: u } : null;
+}
 async function nowMessage(user, n) {
   const name = user.globalName || user.username, d = n.dur || 0, album = n.album && n.album !== n.title ? n.album : '', V2 = MessageFlags.IsComponentsV2, t = content => ({ type: 10, content });
-  const [g, me] = await Promise.all([n.cover ? draw.glow(n.cover).catch(e => { log.warn('[np] picture:', e.message); return null; }) : null, face(user.displayAvatarURL({ extension: 'png', forceStatic: true, size: 128 }), 4000)]);
+  const p = await pictureOf(n), [g, me] = await Promise.all([p ? draw.glow(p.src).catch(e => { log.warn('[np] picture:', e.message); return null; }) : null, face(user.displayAvatarURL({ extension: 'png', forceStatic: true, size: 128 }), 4000)]);
   const hue = g ? await barColour(g.hue, 4000) : null;
   const words = `### ${esc(cut(n.title, 150))}\n${esc(cut(n.artist, 120))}${album ? `${n.artist ? ' · ' : ''}*${esc(cut(album, 80))}*` : ''}`.trim(), time = d && n.pos != null ? `${bar(n.pos / d, 9, hue)}  ${clock(n.pos)} / ${clock(d)}${n.paused ? ' · paused' : ''}` : n.paused ? '-# paused' : '';
-  const all = t(`${me}${me ? '' : '-# '}${esc(name)} is listening on Brew\n${words}`), pic = n.cover;
+  const all = t(`${me}${me ? '' : '-# '}${esc(name)} is listening on Brew\n${words}`), pic = p?.url;
   const parts = [pic ? { type: 9, components: [all], accessory: { type: 11, media: { url: pic }, description: cut(`The cover of ${n.title}`, 200) } } : all];
   if (time) parts.push(t(time)); parts.push(voteRow().toJSON());
-  return { flags: V2, components: [{ type: 17, accent_color: g?.accent ?? COLOR.pink, components: parts }], allowedMentions: { parse: [] } };
+  return { flags: V2, ...(p?.files ? { files: p.files } : {}), components: [{ type: 17, accent_color: g?.accent ?? COLOR.pink, components: parts }], allowedMentions: { parse: [] } };
 }
 // links this Discord account to a Brew account: a page on cukees.com asks, and bear gets a login that only shows what's playing
 async function linkFlow(i, lead = '') {

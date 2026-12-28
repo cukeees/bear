@@ -31,6 +31,11 @@ async function toggle(member, roleId, single, panelRoles) {
   if (single) await member.roles.remove(panelRoles.filter(r => r !== roleId && member.roles.cache.has(r))).catch(() => { });
   await member.roles.add(roleId, 'self role'); return `Gave you ${role}.`;
 }
+/** a panel with buttons, already filled. roles: [{ id, label, emoji }] */
+export async function postPanel(guild, ch, title, roles) {
+  const p = { kind: 'buttons', title, single: 0, roles: JSON.stringify(roles.map(r => ({ id: r.id, label: r.label, emoji: r.emoji || null }))) }, m = await ch.send({ embeds: [body(p)], components: components(p) });
+  db.run('INSERT INTO rolepanels (message, guild, channel, kind, roles, title, single) VALUES (?, ?, ?, ?, ?, ?, ?)', m.id, guild.id, ch.id, p.kind, p.roles, p.title, 0); return m;
+}
 const panelOf = id => db.get('SELECT * FROM rolepanels WHERE message = ?', id);
 
 export function register() {
