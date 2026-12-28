@@ -8,7 +8,8 @@ import { isOwner } from './config.js';
 import { log } from './log.js';
 import { hierarchy, giveable, parseTime, dur, cut, embed } from './util.js';
 import { addCase, warnEscalate, lockdown } from './modules/moderation.js';
-import { levelOf, setLevel, syncRoles, resetLevels, weekTop } from './modules/levels.js';
+import { all as ownSongs, remove as dropSong } from './modules/guess-songs.js';
+import { levelOf, setLevel, syncRoles, levelUp, perks, resetLevels, weekTop } from './modules/levels.js';
 import { startGiveaway, endGiveaway, answerSuggestion } from './modules/community.js';
 import { postVerify } from './modules/welcome.js';
 import { postTicketPanel } from './modules/tickets.js';
@@ -29,6 +30,7 @@ function mayGive(guild, actor, path, value, old) {
     const no = path.startsWith('modRoles') ? !isOwner(actor.id) && guild.ownerId !== actor.id && role.position >= actor.roles.highest.position && `@${role.name} is as high as your own role or higher` : giveable(actor, role); if (no) bad(no);
   }
 }
+const id2 = v => { const n = +v; return Number.isSafeInteger(n) && n > 0 ? n : bad('which one?'); };
 const plain = v => !!v && typeof v === 'object' && !Array.isArray(v), kind = v => Array.isArray(v) ? 'list' : typeof v;
 const MAPS = { // settings with free keys: what a key and a value may be
   'levels.rewards': [k => /^\d{1,3}$/.test(k) && +k >= 1 && +k <= 500, v => /^\d{15,22}$/.test(v)], 'levels.roleBonus': [k => /^\d{15,22}$/.test(k), v => typeof v === 'number' && v >= 1 && v <= 5],
@@ -156,9 +158,10 @@ const OPS = {
   /* levels */
   async levels({ guild, q }) {
     const g = guild.id, by = { xp: 'xp', msgs: 'msgs', voice: 'voice' }[q.sort] || 'xp', rows = q.sort === 'week' ? weekTop(g, PER).map(r => ({ ...db.get('SELECT * FROM levels WHERE guild = ? AND user = ?', g, r.user), week: r.v, user: r.user })) : db.all(`SELECT * FROM levels WHERE guild = ? ORDER BY ${by} DESC LIMIT ${PER} OFFSET ${page(q) * PER}`, g);
-    return { total: q.sort === 'week' ? rows.length : db.get('SELECT COUNT(*) AS n FROM levels WHERE guild = ?', g).n, per: PER, rows: rows.map(r => ({ user: r.user, xp: r.xp || 0, msgs: r.msgs || 0, voice: r.voice || 0, week: r.week, ...levelOf(r.xp || 0) })), who: await names(guild, rows.map(r => r.user)) };
+    const lr = settings(guild).levels, path = Object.entries(lr.rewards).map(([l, r]) => [+l, guild.roles.cache.get(r)]).filter(([, r]) => r).sort((a, b) => a[0] - b[0]).map(([l, r]) => ({ level: l, name: r.name, color: r.hexColor, people: r.members?.size || 0, perks: perks(guild, r.id, l), high: r.position >= guild.members.me.roles.highest.position }));
+    return { path, total: q.sort === 'week' ? rows.length : db.get('SELECT COUNT(*) AS n FROM levels WHERE guild = ?', g).n, per: PER, rows: rows.map(r => ({ user: r.user, xp: r.xp || 0, msgs: r.msgs || 0, voice: r.voice || 0, week: r.week, ...levelOf(r.xp || 0) })), who: await names(guild, rows.map(r => r.user)) };
   },
-  async level({ guild, q }) { const n = q.level != null ? Math.floor(+q.level) : null; if (!(n >= 0 && n <= 500)) bad('give a level from 0 to 500'); const r = setLevel(guild.id, id(q.id), { level: n }), m = await guild.members.fetch(id(q.id)).catch(() => null), x = m && !m.user.bot ? await syncRoles(m, r.level, { down: true }) : null; return { say: `Level ${r.level} (${r.xp} XP).${x?.failed.length ? ' I couldn\'t change a level role: my role has to be above it.' : ''}` }; },
+  async level({ guild, q }) { const n = q.level != null ? Math.floor(+q.level) : null; if (!(n >= 0 && n <= 500)) bad('give a level from 0 to 500'); const was = db.get('SELECT level FROM levels WHERE guild = ? AND user = ?', guild.id, id(q.id))?.level || 0, r = setLevel(guild.id, id(q.id), { level: n }), m = await guild.members.fetch(id(q.id)).catch(() => null), x = m && !m.user.bot ? await syncRoles(m, r.level, { down: true }) : null; if (x) levelUp(m, was, r.level, null).catch(() => { }); return { say: `Level ${r.level} (${r.xp} XP).${x?.failed.length ? ' I couldn\'t change a level role: my role has to be above it.' : ''}` }; },
   async levelreset({ guild, q }) { if (q.all) { if (q.confirm !== guild.name) bad('type the name of the server to confirm'); resetLevels(guild.id); return { say: 'Everyone starts from 0.' }; } resetLevels(guild.id, id(q.id)); return { say: 'Reset.' }; },
   /* posts */
   async post({ guild, actor, need, q }) {
@@ -199,8 +202,9 @@ const OPS = {
   /* community */
   async community({ guild, actor }) {
     const g = guild.id, giveaways = db.all('SELECT message, channel, prize, winners, ends, ended, entrants, picked FROM giveaways WHERE guild = ? ORDER BY ended, ends DESC LIMIT 30', g).map(x => ({ ...x, entrants: J(x.entrants, []).length, picked: J(x.picked, []) })), suggestions = db.all('SELECT id, author, text, status, note, up, down FROM suggestions WHERE guild = ? ORDER BY status != \'open\', id DESC LIMIT 40', g).map(x => ({ ...x, up: J(x.up, []).length, down: J(x.down, []).length })), applications = db.all('SELECT id, user, answers, status, by, note, at FROM applications WHERE guild = ? ORDER BY status != \'open\', id DESC LIMIT 40', g).map(x => ({ ...x, answers: J(x.answers, []) })), tickets = db.all('SELECT channel, owner, num, topic, opened, claimed FROM tickets WHERE guild = ? AND closed = 0 ORDER BY num', g).filter(t => sees(actor, guild.channels.cache.get(t.channel)));
-    return { giveaways, suggestions, applications, tickets, shop: db.all('SELECT id, name, price, role, description FROM shop WHERE guild = ? ORDER BY price', g), who: await names(guild, [...giveaways.flatMap(x => x.picked), ...suggestions.map(x => x.author), ...applications.flatMap(x => [x.user, x.by]), ...tickets.flatMap(x => [x.owner, x.claimed])]) };
+    return { guess: ownSongs(g).map(x => ({ id: x.id, title: x.title, artist: x.artist })), giveaways, suggestions, applications, tickets, shop: db.all('SELECT id, name, price, role, description FROM shop WHERE guild = ? ORDER BY price', g), who: await names(guild, [...giveaways.flatMap(x => x.picked), ...suggestions.map(x => x.author), ...applications.flatMap(x => [x.user, x.by]), ...tickets.flatMap(x => [x.owner, x.claimed])]) };
   },
+  async guess({ guild, q }) { const s = await dropSong(guild.id, id2(q.del)); return s ? { say: `${s.title} is out of the game.` } : bad('that song is gone already'); },
   async giveaway({ guild, actor, q }) {
     if (q.end || q.reroll) { const g = db.get('SELECT * FROM giveaways WHERE guild = ? AND message = ?', guild.id, id(q.end || q.reroll)) || bad('no such giveaway'); if (q.end && g.ended) bad('it already ended'); if (q.reroll && !g.ended) bad('end it first'); const w = await endGiveaway(g, !!q.reroll); return { say: w.length ? `Picked ${w.length}.` : 'Nobody entered.' }; }
     const ms = parseTime(q.time); if (!ms || ms < 10e3 || ms > 366 * 86400e3) bad('give a time like 1h or 2d'); await startGiveaway(channel(guild, actor, q.channel), { host: actor.id, prize: str(q.prize, 200, 'prize'), winners: Math.max(1, Math.min(20, Math.floor(+q.winners) || 1)), ms, role: q.role ? id(q.role) : null }); return { say: 'Started 🎉' };

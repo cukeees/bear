@@ -10,11 +10,12 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { parseFile } from 'music-metadata';
 import { B } from '../bear.js';
-import { settings, update } from '../db.js';
+import { db, settings, update } from '../db.js';
 import { config, isOwner } from '../config.js';
 import { embed, ok, fail, say, clock, cut, esc, COLOR } from '../util.js';
 import { log } from '../log.js';
-import { song as webSong, songSite, drop, tidy, FFMPEG } from '../media.js';
+import { song as webSong, songSite, songList, isList, drop, tidy, ready, FFMPEG } from '../media.js';
+import { songsLike } from '../find.js';
 import { icon, bar, barColour } from '../icons.js';
 import { glow } from '../glow.js';
 import { searchLibrary, libTrack, libAlbum, libArtist, AUDIO } from '../library.js';
@@ -27,7 +28,7 @@ export const games = new Map();   // guildId → a running /guess game (it needs
 /* ---------------- getting songs ---------------- */
 const NO_STREAMING = /(?:music\.apple\.com|deezer\.com|tidal\.com)/i;
 export const web = { song: webSong }; // the tests put a pretend download here
-async function fromWeb(q, by) { const s = await web.song(q); return { ...s, by, temp: true, source: 'web', cover: null, quality: '' }; }
+async function fromWeb(q, by) { const s = await web.song(q); return { ...s, by, temp: true, source: 'web', cover: null, quality: s.quality || '', plain: s.codec === 'opus' && await ready(s.file) }; }
 async function download(url, name, by) {
   const ext = (path.extname(new URL(url).pathname) || path.extname(name || '') || '.audio').toLowerCase().slice(0, 6);
   const file = path.join(CACHE, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`);
@@ -48,7 +49,7 @@ async function trackFromFile(file, o = {}) {
   if (pic?.data?.length && pic.data.length < 8e6) { cover = file + '.cover' + (pic.format?.includes('png') ? '.png' : '.jpg'); await fsp.writeFile(cover, pic.data).catch(() => { cover = null; }); }
   const base = path.basename(o.name || file, path.extname(o.name || file));
   return {
-    file, temp: !!o.temp, cover, by: o.by, source: o.source || 'upload',
+    file, temp: !!o.temp, cover, plain: /opus/i.test(f.codec || '') && await ready(file), by: o.by, source: o.source || 'upload',
     title: c.title || base, artist: c.artist || c.albumartist || '', album: c.album || '', duration: f.duration || 0,
     quality: [f.codec || f.container, f.sampleRate ? `${(f.sampleRate / 1000).toFixed(1)} kHz` : '', f.bitsPerSample ? `${f.bitsPerSample}-bit` : '', f.lossless ? 'lossless' : f.bitrate ? `${Math.round(f.bitrate / 1000)} kbps` : ''].filter(Boolean).join(' · '),
   };
@@ -66,6 +67,7 @@ export class Player {
       // the sound stopped although ffmpeg wasn't done: carry on from there instead of jumping to the next song
       const t = this.current, at = this.offset + (old.resource?.playbackDuration || 0) / 1000;
       if (this.proc && this.proc.exitCode !== 0 && t.duration - at > 3 && (t.tries = (t.tries || 0) + 1) <= 3) { log.warn(`[music] ${t.title}: the sound stopped at ${clock(at)}, carrying on`); return this.start(at); }
+      if (t.plain && at < 1 && t.duration > 5) { log.warn(`[music] ${t.title}: couldn't go out untouched, converting it`); t.plain = false; return this.start(0); }
       this.next(true);
     });
     this.audio.on('error', e => { log.warn(`[music] ${this.guild.name}: ${e.message}`); });
@@ -86,16 +88,29 @@ export class Player {
     await entersState(this.conn, VoiceConnectionStatus.Ready, 20e3).catch(() => { this.destroy(); throw new Error('I couldn\'t connect to the voice channel. Check that I can see and join it.'); });
     this.conn.subscribe(this.audio);
   }
-  bitrate() { const ch = this.channel; return Math.min(Math.max(ch?.bitrate || 96000, 96000), 384000); }
+  // (1.11) at least 192 kbps: a voice channel is on 64 when nobody changed it, and converting a song down to that is what you hear
+  bitrate() { const ch = this.channel; return Math.min(Math.max(ch?.bitrate || 0, 192000), 384000); }
+  // (1.11) a song from a list is only fetched shortly before its turn
+  ensure(t) {
+    if (!t || t.file || !t.q) return Promise.resolve(t);
+    return t.loading ||= fromWeb(t.q, t.by).then(s => { const known = { title: /^song \d+$/.test(t.title) ? s.title : t.title, artist: t.artist || s.artist }; Object.assign(t, s, known); if (t.gone || this.stopping) cleanup(t); return t; }).finally(() => { t.loading = null; });
+  }
   start(seek = 0) {
     const t = this.current; if (!t) return;
     this.kill();
     clearTimeout(this.idleTimer);
+    if (!t.file && t.q) {
+      this.stopping = true; this.audio.stop(true); this.stopping = false;
+      this.ensure(t).then(() => { if (this.current === t && !this.stopping && t.file) { this.start(seek); this.updateNp(); } }, e => { log.warn(`[music] ${t.title}: ${e.message}, skipped`); t.bad = true; if (this.current === t && !this.stopping) this.loop !== 'off' && this.queue.every(x => x.bad) ? this.destroy('nothing in the list works') : this.next(); });
+      return;
+    }
+    this.ensure(this.queue[this.index + 1]).catch(() => { });
     const args = ['-hide_banner', '-loglevel', 'error', '-nostdin'];
     if (seek > 0) args.push('-ss', String(seek));
     args.push('-i', t.file, '-map', '0:a:0', '-vn');
-    if (this.volume !== 100) args.push('-af', `volume=${(this.volume / 100).toFixed(2)}`);
-    args.push('-c:a', 'libopus', '-b:a', String(this.bitrate()), '-vbr', 'on', '-compression_level', '10', '-frame_duration', '20', '-application', 'audio', '-ar', '48000', '-ac', '2', '-page_duration', '20000', '-f', 'ogg', 'pipe:1');
+    const copy = t.plain && this.volume === 100 && !seek; // already what Discord wants: not converted a second time
+    if (copy) args.push('-c:a', 'copy', '-page_duration', '20000', '-f', 'ogg', 'pipe:1');
+    else args.push('-af', [this.volume !== 100 && `volume=${(this.volume / 100).toFixed(2)}`, this.volume > 100 && 'alimiter=limit=0.95:level=false', 'aresample=48000:resampler=soxr:precision=28'].filter(Boolean).join(','), '-c:a', 'libopus', '-b:a', String(this.bitrate()), '-vbr', 'on', '-compression_level', '10', '-frame_duration', '20', '-application', 'audio', '-ar', '48000', '-ac', '2', '-page_duration', '20000', '-f', 'ogg', 'pipe:1');
     // page_duration: one packet per Ogg page. With the normal pages, loud songs at 384 kbps make packets that run over into
     // the next page; the reader in prism-media can't put those together, froze, and the song was skipped (always the same ones).
     const p = this.proc = spawn(FFMPEG, args, { windowsHide: true });
@@ -162,7 +177,7 @@ export class Player {
     const v = this.view(); if (v.files.length === 0 && this.current) delete v.files; await m.edit(v).catch(() => { }); if (done) this.npMsg = null;
   }
 }
-function cleanup(t) { if (t?.dir) return drop(t.dir); if (t?.temp) { fsp.unlink(t.file).catch(() => { }); if (t.cover) fsp.unlink(t.cover).catch(() => { }); } }
+function cleanup(t) { if (t) t.gone = true; if (t && !t.file) return; if (t?.dir) return drop(t.dir); if (t?.temp) { fsp.unlink(t.file).catch(() => { }); if (t.cover) fsp.unlink(t.cover).catch(() => { }); } }
 const get = guild => players.get(guild.id);
 
 async function needVoice(i, join = true) {
@@ -196,12 +211,14 @@ function playedMsg(r, tracks) {
   return r.started ? `▶️ playing **${esc(cut(t.title, 100))}**${t.artist ? ` · ${esc(t.artist)}` : ''}${tracks.length > 1 ? ` (+${tracks.length - 1} more)` : ''}`
     : `➕ added **${esc(cut(t.title, 100))}**${tracks.length > 1 ? ` and ${tracks.length - 1} more` : ''} · position ${r.p.queue.indexOf(t) + 1}`;
 }
+// the last songs of this server, offered when somebody opens /play and hasn't typed anything yet
+function remember(g, t) { const q = t.url || t.q; db.kvSet('played:' + g, [{ q, title: cut(t.title, 70), artist: cut(t.artist || '', 25) }, ...db.kvGet('played:' + g, []).filter(x => x.q !== q)].slice(0, 25)); }
 const timeArg = s => { if (/^\d+$/.test(s)) return +s; const p = s.split(':').map(Number); return p.some(isNaN) ? null : p.reduce((a, b) => a * 60 + b, 0); };
 
 export function register() {
   const fileOpt = (o, n, req) => o.setName(n).setDescription('An audio file: mp3, m4a, wav, flac, ogg…').setRequired(!!req);
   B.slash(new S().setName('play').setDescription('Play a song in your voice channel: a link, a song name or a file')
-    .addStringOption(o => o.setName('song').setDescription('A YouTube, SoundCloud or Spotify link, or just the name of a song').setMaxLength(500).setAutocomplete(config.brewDirs.length > 0))
+    .addStringOption(o => o.setName('song').setDescription('Just the name of a song, or a link or playlist from YouTube, SoundCloud (Spotify: songs)').setMaxLength(500).setAutocomplete(true))
     .addAttachmentOption(o => fileOpt(o, 'file'))
     .addAttachmentOption(o => fileOpt(o, 'file2')).addAttachmentOption(o => fileOpt(o, 'file3')).addAttachmentOption(o => fileOpt(o, 'file4')).addAttachmentOption(o => fileOpt(o, 'file5'))
     .addBooleanOption(o => o.setName('next').setDescription('Play it right after the current song')), async i => {
@@ -221,7 +238,9 @@ export function register() {
         else if (song.startsWith('al:') || song.startsWith('ar:')) {
           const [kind, ...rest] = song.split(':'); const rows = kind === 'al' ? libAlbum(...rest.join(':').split('\u0001')) : libArtist(rest.join(':'));
           for (const r of rows.slice(0, 200)) tracks.push(await fromLib(r, i.user.id));
-        } else if (/^https?:\/\//i.test(song)) {
+        } else if (isList(song)) { const l = (await songList(song)).map(t => ({ ...t, by: i.user.id, temp: true, source: 'web', cover: null, quality: '' })); tracks.push(...l); }
+        else if (/^dz:\d+$/.test(song)) tracks.push(await fromWeb(song, i.user.id));
+        else if (/^https?:\/\//i.test(song)) {
           if (NO_STREAMING.test(song)) throw new Error('Apple Music, Deezer and Tidal links don\'t work. Type the name of the song instead');
           tracks.push(songSite(song) ? await fromWeb(song, i.user.id) : await download(song, '', i.user.id));
         } else { const row = config.brewDirs.length ? searchLibrary(song, 1)[0] : null; tracks.push(row ? await fromLib(row, i.user.id) : await fromWeb(song, i.user.id)); }
@@ -230,16 +249,20 @@ export function register() {
     if (!tracks.length) return say(i, '❌ Nothing to play.', { color: COLOR.bad });
     const r = await enqueue(i.guild, vc, i.channel, tracks, i.options.getBoolean('next')).catch(e => ({ error: e.message }));
     if (r.error) { tracks.forEach(cleanup); return say(i, `❌ ${r.error}`, { color: COLOR.bad }); }
-    log.info(`[music] ${i.guild.name}: ${i.user.tag} added ${tracks.length} (${tracks.map(t => t.title).join(', ').slice(0, 200)})`);
-    if (r.started && r.p.npMsg && i.deleteReply) return i.deleteReply().catch(() => { }); // the card says it all
+    log.info(`[music] ${i.guild.name}: ${i.user.tag} added ${tracks.length} (${tracks.map(t => t.title).join(', ').slice(0, 200)}) · ${tracks[0].quality || '?'}${tracks[0].plain ? ', untouched' : `, sent at ${Math.round(r.p.bitrate() / 1000)}`}`);
+    for (const t of tracks.slice(0, 5)) if (t.source === 'web' && (t.url || t.q)?.length <= 100) remember(i.guild.id, t);
+    if (r.started && tracks.length === 1 && r.p.npMsg && i.deleteReply) return i.deleteReply().catch(() => { }); // the card says it all
     say(i, playedMsg(r, tracks), { color: COLOR.ok });
   }, {
-    auto: i => {
-      const q = i.options.getFocused(), rows = searchLibrary(q, 22), out = rows.map(r => ({ name: `${r.title}${r.artist ? ' · ' + r.artist : ''}${r.album ? ' — ' + r.album : ''}`, value: 'b:' + r.id }));
+    auto: async i => {
+      const q = i.options.getFocused(); if (/^https?:/i.test(q)) return [];
+      const rows = config.brewDirs.length ? searchLibrary(q, 12) : [], out = rows.map(r => ({ name: `${r.title}${r.artist ? ' · ' + r.artist : ''}${r.album ? ' — ' + r.album : ''}`, value: 'b:' + r.id }));
       if (q && rows[0]?.album) out.push({ name: `💿 whole album: ${rows[0].album}`, value: `al:${rows[0].album}\u0001${rows[0].artist || ''}`.slice(0, 100) });
       if (q && rows[0]?.artist) out.push({ name: `🎤 everything by ${rows[0].artist}`, value: `ar:${rows[0].artist}`.slice(0, 100) });
-      if (!rows.length) out.push({ name: config.brewDirs.length ? 'nothing found in the Brew library' : 'the Brew library isn\'t set up (BREW_MUSIC_DIRS in .env)', value: q || 'none' });
-      return out;
+      if (!q.trim()) return db.kvGet('played:' + i.guild.id, []).slice(0, 25).map(t => ({ name: cut(`🕘 ${t.title}${t.artist ? ' · ' + t.artist : ''}`, 100), value: t.q }));
+      if (q.trim().length < 2) return out;
+      const found = await songsLike(q.trim(), 12, 1800); // picking one says exactly which song: right version, right cover
+      return [{ name: cut(`🔎 ${q}`, 100), value: q.slice(0, 100) }, ...out, ...found.map(t => ({ name: cut(`${t.title} · ${t.artist}`, 100), value: 'dz:' + t.id }))].slice(0, 25);
     },
   });
   B.menu(new CM().setName('Play in voice').setType(ApplicationCommandType.Message), async i => {
@@ -287,12 +310,18 @@ export function register() {
   });
   B.slash(new S().setName('music').setDescription('Music settings').setDefaultMemberPermissions(P.ManageGuild)
     .addSubcommand(s => s.setName('stay').setDescription('Stay in voice when the queue ends (24/7)').addBooleanOption(o => o.setName('on').setDescription('On').setRequired(true)))
+    .addSubcommand(s => s.setName('quality').setDescription('Put your voice channel on the best sound this server allows'))
     .addSubcommand(s => s.setName('djrole').setDescription('Only this role can skip/stop other people\'s songs').addRoleOption(o => o.setName('role').setDescription('Empty = everyone')))
     .addSubcommand(s => s.setName('announce').setDescription('Post a now-playing card for every song').addBooleanOption(o => o.setName('on').setDescription('On').setRequired(true)))
     .addSubcommand(s => s.setName('volume').setDescription('Default volume').addIntegerOption(o => o.setName('percent').setDescription('1–200').setRequired(true).setMinValue(1).setMaxValue(200))), async i => {
     const sub = i.options.getSubcommand();
+    if (sub === 'quality') {
+      const vc = i.member.voice?.channel, max = i.guild.maximumBitrate || 96000; if (!vc) return fail(i, 'Join the voice channel first.'); if (!vc.manageable) return fail(i, `I can't change ${vc}. I need Manage Channels there.`);
+      const was = vc.bitrate || 64000; if (was < max) await vc.setBitrate(max, `${i.user.tag}: /music quality`); const p = get(i.guild); if (p?.current && !p.paused && p.channel?.id === vc.id && !p.current.plain) p.seekTo(p.position);
+      return ok(i, was < max ? `${vc} went from **${Math.round(was / 1000)}** to **${Math.round(max / 1000)} kbps**, the best this server allows.` : `${vc} is already on **${Math.round(max / 1000)} kbps**, the best this server allows.`);
+    }
     update(i.guild, s => { if (sub === 'stay') s.music.stay = i.options.getBoolean('on'); if (sub === 'djrole') s.music.djRole = i.options.getRole('role')?.id || null; if (sub === 'announce') s.music.announce = i.options.getBoolean('on'); if (sub === 'volume') s.music.volume = i.options.getInteger('percent'); });
-    const m = settings(i.guild).music; ok(i, `stay 24/7: **${m.stay ? 'on' : 'off'}** · DJ role: ${m.djRole ? `<@&${m.djRole}>` : 'everyone'} · now-playing cards: **${m.announce ? 'on' : 'off'}** · default volume **${m.volume}%**\n-# tip: set your voice channel's bitrate to the max (Edit Channel → Bitrate) — bear sends at that bitrate.`);
+    const m = settings(i.guild).music; ok(i, `stay 24/7: **${m.stay ? 'on' : 'off'}** · DJ role: ${m.djRole ? `<@&${m.djRole}>` : 'everyone'} · now-playing cards: **${m.announce ? 'on' : 'off'}** · default volume **${m.volume}%**\n-# \`/music quality\` puts your voice channel on the best sound this server allows`);
   });
 
   B.button('mu', async (i, act) => {
@@ -340,4 +369,4 @@ export function register() {
     const r = await enqueue(guild, vc, null, [await fromLib(row, null)]); return r.started ? `playing ${row.title}` : `queued ${row.title}`;
   });
 }
-export function musicStatus() { return [...players.values()].map(p => ({ guild: p.guild.id, guildName: p.guild.name, channel: p.channel?.name, playing: p.current ? { title: p.current.title, artist: p.current.artist, pos: Math.round(p.position), dur: Math.round(p.current.duration || 0), paused: p.paused } : null, queue: p.queue.length - p.index, volume: p.volume, loop: p.loop })); }
+export function musicStatus() { return [...players.values()].map(p => ({ guild: p.guild.id, guildName: p.guild.name, channel: p.channel?.name, playing: p.current ? { title: p.current.title, artist: p.current.artist, sound: [p.current.quality, p.current.plain && p.volume === 100 ? 'sent untouched' : `sent at ${Math.round(p.bitrate() / 1000)} kbps`].filter(Boolean).join(' · '), pos: Math.round(p.position), dur: Math.round(p.current.duration || 0), paused: p.paused } : null, queue: p.queue.length - p.index, volume: p.volume, loop: p.loop })); }

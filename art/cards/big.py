@@ -146,19 +146,47 @@ def heart(z,x,y,s=1):
 NOTE=['...hhhhhh','...hhhhhh','...h....h','...h....h','...h....h','.hhh..hhh','hhhh.hhhh','.hh...hh.']
 def note(z,x,y,c='h3',one=False):
     q=L(); q.art(x,y,['..hh.','..hhh','..h.h','..h..','hhh..','hhh..','.h...'] if one else NOTE,{'h':c}); return z.over(q.out())
-def finish(f):
-    """every point 2 × 2, a white edge, and thick round letters on top"""
-    from PIL import ImageFont,ImageDraw
-    z=L(); z.a=f.a[::2,::2].repeat(2,0).repeat(2,1); im=Image.fromarray(edge(z).a.astype(np.uint8),'RGBA').resize((320,320),0); W=getattr(f,'words',[])
+U=7; PAD=20   # every point of the 40 × 40 drawing is 7 × 7 in the picture, with room around it for the edge
+def disk(r): n=int(math.ceil(r)); y,x=np.mgrid[-n:n+1,-n:n+1]; return ((x*x+y*y)<=r*r+.5).astype(np.uint8)
+def soft(m,r=0.,up=4):   # a mask at 4 × the size: grown by r, then brought down with clean, see-through edges
+    import cv2
+    d=cv2.distanceTransform((m==0).astype(np.uint8),cv2.DIST_L2,5); return cv2.resize((np.clip(r*up-d+.5,0,1) if r else m.astype(np.float32)).astype(np.float32),(320,320),interpolation=cv2.INTER_AREA)
+def words_(W,up=4):   # the letters: colour, dark line around them, and the holes in o, g, d, p, a really are holes
+    import cv2; from PIL import ImageFont,ImageDraw
+    fills=[]; allm=np.zeros((320*up,320*up),np.uint8); holes=allm.copy()
+    for s,y,c,cx,size in W:
+        px=(54 if size==1 else 98)*up; F=ImageFont.truetype(FONT,px); track=2.2*up; ws=[F.getlength(ch) for ch in s]; w=sum(ws)+track*(len(s)-1); m0=17*up
+        x=max(m0,min(320*up-m0-w,(PAD+cx*U/2)*up-w/2)); d0=ImageDraw.Draw(Image.new('L',(1,1))); bb=d0.textbbox((0,0),s,font=F); h=bb[3]-bb[1]; Y=max(m0,min(320*up-m0-h,(PAD+y*U/2)*up-4*up)); im=Image.new('L',(320*up,320*up)); d=ImageDraw.Draw(im)
+        for ch,a in zip(s,ws): d.text((x,Y-bb[1]),ch,font=F,fill=255); x+=a+track
+        m=(np.array(im)>127).astype(np.uint8); cs,hr=cv2.findContours(m,cv2.RETR_CCOMP,cv2.CHAIN_APPROX_NONE); h_=np.zeros_like(m)
+        for q,k in zip(cs,hr[0] if hr is not None else []):
+            if k[3]>=0: cv2.drawContours(h_,[q],-1,1,-1)
+        h_&=1-m; h_=cv2.dilate(h_,disk(1.1*up)); m&=1-h_; fills.append((m,c)); allm|=m; holes|=h_
+    return fills,allm,holes
+def finish(f,loose=60):
+    """a clean cut-out sticker: crisp points inside, one smooth white edge around, thick round letters with open middles"""
+    import cv2; up=4
+    a=f.a[::2,::2]; on=(a[...,3]>0).astype(np.uint8); n,lab,st_,_c=cv2.connectedComponentsWithStats(on,connectivity=8); big_=np.isin(lab,[k for k in range(1,n) if st_[k,4]>=loose]); small=(on>0)&~big_
+    def full(m): z=np.zeros((320*up,320*up),np.uint8); q=m.astype(np.uint8).repeat(U*up,0).repeat(U*up,1); z[PAD*up:PAD*up+q.shape[0],PAD*up:PAD*up+q.shape[1]]=q; return z
+    W=getattr(f,'words',[]); fills,letters,holes=words_(W,up) if W else ([],None,None)
+    body=full(big_); dark=None
+    if W: dark=(cv2.distanceTransform((letters==0).astype(np.uint8),cv2.DIST_L2,5)<=6.5*up).astype(np.uint8); body|=dark
+    r=9; k2=cv2.resize(body,(640,640),interpolation=cv2.INTER_NEAREST); p=cv2.copyMakeBorder(k2,60,60,60,60,cv2.BORDER_CONSTANT,value=0)
+    p=cv2.morphologyEx(p,cv2.MORPH_CLOSE,disk(22)); g=cv2.dilate(p,disk(2*r)); g=cv2.GaussianBlur(g.astype(np.float32),(0,0),11); g=np.maximum(np.clip((g-.5)*14+.5,0,1),cv2.GaussianBlur(cv2.dilate(p,disk(9)).astype(np.float32),(0,0),1.2)); edge_=cv2.resize(g[60:-60,60:-60],(320,320),interpolation=cv2.INTER_AREA)   # the steps of the points disappear in one soft line
+    img=np.zeros((320,320,3),np.float32); al=np.zeros((320,320),np.float32)
+    def lay(col,m):
+        nonlocal img,al
+        o=m+al*(1-m); img=np.where(o[...,None]>0,(np.asarray(col,np.float32)*m[...,None]+img*(al*(1-m))[...,None])/np.maximum(o,1e-6)[...,None],img); al=o
+    lay((255,255,255),edge_)
+    if small.any(): lay((255,255,255),soft(full(small),2.5,up))
+    art=np.zeros((320,320,3),np.float32); q=a[...,:3].repeat(U,0).repeat(U,1); art[PAD:PAD+280,PAD:PAD+280]=q; lay(art,full(on).reshape(320,up,320,up).mean((1,3)).astype(np.float32))
     if W:
-        up=4; m=Image.new('RGBA',(320*up,320*up)); d=ImageDraw.Draw(m)
-        for s,y,c,cx,size in W:
-            px=58 if size==1 else 104; F=ImageFont.truetype(FONT,px*up); w=d.textlength(s,font=F)/up; x=max(w/2+14,min(320-w/2-14,cx*4)); Y=max(px*.42+12,min(320-px*.5-6,y*4+px*.62)); col=hx(C[c]) if c in C else hx(c)
-            d.text((x*up,Y*up),s,font=F,anchor='mm',fill='white',stroke_width=15*up,stroke_fill='white'); d.text((x*up,Y*up),s,font=F,anchor='mm',fill=col,stroke_width=9*up,stroke_fill=hx(C['o']))
-        im.alpha_composite(m.resize((320,320),Image.LANCZOS))
-    a=np.array(im); a[...,3]=np.where(a[...,3]>127,255,0); return Image.fromarray(a,'RGBA')
+        lay(hx(C['o']),soft(letters,6.5,up))
+        for m,c in fills: lay(hx(C[c]) if c in C else hx(c),soft(m,0,up))
+        al=al*(1-soft(holes,0,up))
+    return Image.fromarray(np.dstack([img.clip(0,255),al*255]).round().astype(np.uint8),'RGBA')
 FONT='/home/claude/bear/bot/assets/cards/Fredoka_700Bold.ttf'
 def save(name,frames,ms):
     ims=[finish(f) for f in frames]; ms=ms if isinstance(ms,list) else [ms]*len(ims); p=f'/home/claude/cards/st/{name}.png'; q=Image.new('RGBA',(320,320*len(ims))); [q.paste(i,(0,320*k)) for k,i in enumerate(ims)]
-    pal=q.quantize(255,method=Image.Quantize.FASTOCTREE,dither=0).convert('RGBA'); ims=[pal.crop((0,320*k,320,320*k+320)) for k in range(len(ims))]
+    z=np.array(q); z[...,3]=(z[...,3]/17.).round()*17; z[z[...,3]==0]=0; pal=Image.fromarray(z,'RGBA'); ims=[pal.crop((0,320*k,320,320*k+320)) for k in range(len(ims))]
     ims[0].save(p,save_all=True,append_images=ims[1:],duration=ms,loop=0,disposal=1,blend=0); np.save(f'/home/claude/cards/st/_{name}.npy',np.array([np.array(i.resize((160,160),Image.BOX)) for i in ims]))

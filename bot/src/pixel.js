@@ -24,6 +24,14 @@ function letters(t, size, color, edge) { // the drawn words with a tight box aro
   const w = Math.ceil(width(t) * size / 100 + size * 2), h = Math.ceil(size * 2), line = Math.max(5, size * .17), p = svg(t, size, w, h, edge ? `fill="${hex(color)}" stroke="${hex(edge)}" stroke-width="${line * 2}" stroke-linejoin="round" paint-order="stroke"` : `fill="${hex(color)}"`).render(), px = p.pixels; return { w: p.width, h: p.height, px, x: size, y: size * 1.3 - size * .34 };
 }
 
+// (1.11) the middles of o, a, e, d… are open: a thin dark line inside, then you see through. Before, the thick outline filled them up to a dot
+function holes(map, w, h, ink, rim) {
+  const n = w * h, out = new Uint8Array(n), todo = [0]; out[0] = 1; const go = i => { if (!out[i] && !ink.has(map[i])) { out[i] = 1; todo.push(i); } };
+  while (todo.length) { const i = todo.pop(), x = i % w; if (x) go(i - 1); if (x < w - 1) go(i + 1); if (i >= w) go(i - w); if (i < n - w) go(i + w); }
+  const R = Math.ceil(rim), near = []; for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) if (x * x + y * y <= rim * rim) near.push(y * w + x);
+  for (let i = R * w + R; i < n - R * w - R; i++) if (map[i] && !out[i] && !ink.has(map[i]) && !near.some(d => ink.has(map[i + d]))) map[i] = 0;
+}
+
 /* ---- scenes ---- */
 const cache = new Map();
 /** { w, h, ms[], colors[[r,g,b]], back[], front[], slots } — frames are bytes, one per pixel, 0 = see-through */
@@ -72,6 +80,7 @@ export function paint(s, words = {}, face = null) {
   const lines = (s.slots.text || []).filter(t => words[t.name]).map(t => {
     const f = fit(words[t.name], t.max * Z, t.size, t.least), L = letters(f.t, f.size, t.color, t.edge), under = t.edge || t.bg, ramp = Array.from({ length: 7 }, (_, i) => color(mix(under, t.color, i / 6))), map = new Uint8Array(L.w * L.h), d = t.color.map((v, i) => v - under[i]), dd = d.reduce((a, v) => a + v * v, 0) || 1; let x0 = L.w, x1 = 0;
     for (let i = 0; i < map.length; i++) { const a = L.px[i * 4 + 3]; if (a < (t.edge ? 128 : 24)) continue; let q = a / 255; if (t.edge) { q = 0; for (let c = 0; c < 3; c++) q += (L.px[i * 4 + c] * 255 / a - under[c]) * d[c]; q /= dd; } map[i] = ramp[Math.max(0, Math.min(6, Math.round(q * 6)))]; const x = i % L.w; if (x < x0) x0 = x; if (x > x1) x1 = x; }
+    if (t.edge) holes(map, L.w, L.h, new Set(ramp.slice(3)), Math.max(1.5, f.size * .035));
     const wide = width(f.t) * f.size / 100; return { ...t, map, w: L.w, h: L.h, x0, x1, left: Math.round(t.x * Z - L.x - (t.align === 'center' ? wide / 2 : t.align === 'right' ? wide : 0)), top: Math.round(t.y * Z - L.y) };
   });
   const people = [[s.slots.face, face], [s.slots.face2, face?.px2 && { n: face.n, px: face.px2 }]].filter(([F, p]) => F && p).map(([F, face], at, all) => {

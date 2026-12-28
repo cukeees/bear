@@ -6,7 +6,7 @@ import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType } from 
 import { B } from '../bear.js';
 import { db, settings, update, DAY } from '../db.js';
 import { log } from '../log.js';
-import { embed, ok, fail, say, fill, num, rand, dur, COLOR, giveable } from '../util.js';
+import { embed, ok, fail, say, fill, num, rand, pick, dur, COLOR, giveable } from '../util.js';
 
 export const need = lvl => 5 * lvl * lvl + 50 * lvl + 100; // XP from one level to the next
 const TOP = 1000, MAXXP = 1e10; // more than anyone can reach; keeps a wrong setting from making this endless
@@ -36,18 +36,25 @@ async function giveXp(member, amount, channel, kind) {
   db.run('INSERT INTO levels (guild, user, xp, level, msgs, last, voice) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (guild, user) DO UPDATE SET xp = excluded.xp, level = excluded.level, msgs = msgs + excluded.msgs, voice = voice + excluded.voice, last = CASE WHEN excluded.last > 0 THEN excluded.last ELSE last END', g.id, member.id, xp, level, text ? 1 : 0, text ? Date.now() : 0, text ? 0 : 1);
   if (got > 0) db.run('INSERT INTO xpday (guild, user, day, xp) VALUES (?, ?, ?, ?) ON CONFLICT (guild, user, day) DO UPDATE SET xp = xp + excluded.xp', g.id, member.id, DAY(), got);
   if (level <= r.level) { if (text) await healRoles(member, level); return; }
-  // rewards
-  const rewards = Object.entries(s.rewards).map(([l, role]) => [+l, role]).sort((a, b) => a[0] - b[0]);
-  await syncRoles(member, level);
-  if (!s.announce) return;
-  const target = s.channel ? g.channels.cache.get(s.channel) : channel;
-  if (!target?.isTextBased()) return; const words = fill(s.message, member, { level }), role = rewards.findLast(([l]) => l > r.level && l <= level)?.[1];
-  if (s.image && (level % 5 === 0 || role)) { // the special ones get a picture
-    const file = await levelCard(member.user, nameOf(member.user, member), level); if (file && await target.send(boxed(words, file, { users: [member.id] })).then(() => true, () => false)) return;
-  }
-  await target.send({ content: words, allowedMentions: { users: [member.id] } }).catch(() => { });
+  await syncRoles(member, level); await levelUp(member, r.level, level, channel);
 }
 
+// what a level role lets people do that they couldn't before, in plain words
+const PERKS = [['Stream', 'screen share'], ['SendVoiceMessages', 'voice messages'], ['AttachFiles', 'pictures in every chat'], ['UseSoundboard', 'the soundboard'], ['SendPolls', 'polls'], ['CreateGuildExpressions', 'adding emotes and sounds'], ['CreateEvents', 'making events'], ['CreateInstantInvite', 'inviting friends'], ['SetVoiceChannelStatus', 'the text under a voice channel'], ['CreatePublicThreads', 'threads'], ['UseExternalEmojis', 'emotes from other servers']];
+export function perks(g, role, level) {
+  const s = settings(g), r = g.roles.cache.get(role), before = [g.roles.everyone || g.roles.cache.get(g.id), g.roles.cache.get(s.verify?.role), ...Object.entries(s.levels.rewards).filter(([l]) => +l < level).map(([, x]) => g.roles.cache.get(x))].filter(Boolean);
+  return r?.permissions ? PERKS.filter(([p]) => r.permissions.has(P[p]) && !before.some(b => b.permissions?.has(P[p]))).map(([, w]) => w) : [];
+}
+const PLAIN = '{user} is now level **{level}** 🍪', LINES = [PLAIN, '{user} just hit level **{level}** ☕', 'level **{level}** for {user} 🧸', '{user} leveled up! **{level}** now 💗', 'fresh out of the oven: {user} is level **{level}** 🍪'];
+/** the message in the chat. Every fifth level and every new role get the moving picture and say what's new */
+export async function levelUp(member, from, level, channel) {
+  const g = member.guild, s = settings(g).levels; if (!s.announce || level <= from) return false;
+  const target = s.channel ? g.channels.cache.get(s.channel) : channel; if (!target?.isTextBased?.()) return false;
+  const got = Object.entries(s.rewards).map(([l, x]) => [+l, x]).filter(([l, x]) => l > from && l <= level && g.roles.cache.has(x)).sort((a, b) => a[0] - b[0]).at(-1), role = got?.[1], news = role ? perks(g, role, got[0]) : [];
+  const words = fill(s.message === PLAIN ? pick(LINES) : s.message, member, { level }) + (role ? `\n**new role** · <@&${role}>${news.length ? `\n**you can now use** · ${news.join(', ')}` : ''}` : '');
+  if (s.image && (level % 5 === 0 || role)) { const file = await levelCard(member.user, nameOf(member.user, member), level); if (file && await target.send(boxed(words, file, { users: [member.id] })).then(() => true, () => false)) return true; }
+  return target.send({ content: words, allowedMentions: { users: [member.id], roles: [] } }).then(() => true, () => false);
+}
 // somebody who writes and misses the role of their level gets it. At most once an hour each, so a role bear can't give doesn't fill the log.
 const healed = new Map();
 async function healRoles(member, level) {
@@ -101,12 +108,14 @@ export function register() {
   }, 'voice xp');
   B.every(12 * 3600e3, () => db.run('DELETE FROM xpday WHERE day < ?', new Date(Date.now() - 40 * 86400e3).toISOString().slice(0, 10)), 'old xp days');
 
+  // the next role on the way, with what it brings
+  const nextRole = (g, level) => { const x = Object.entries(settings(g).levels.rewards).map(([l, r]) => [+l, r]).filter(([l, r]) => l > level && g.roles.cache.has(r)).sort((a, b) => a[0] - b[0])[0]; if (!x) return ''; const p = perks(g, x[1], x[0]); return `\n-# next role at level ${x[0]}: ${g.roles.cache.get(x[1]).name}${p.length ? ` (${p.slice(0, 3).join(', ')})` : ''}`; };
   B.slash(new S().setName('rank').setDescription('Your level (or someone else\'s)').addUserOption(o => o.setName('user').setDescription('Who')), async i => {
     const u = i.options.getUser('user') || i.user, r = row(i.guild.id, u.id), l = levelOf(r.xp);
     const pos = db.get('SELECT COUNT(*) + 1 AS n FROM levels WHERE guild = ? AND xp > ?', i.guild.id, r.xp).n;
     const file = await i.deferReply().then(() => rankCard(u, nameOf(u, i.options.getMember?.('user') || (u.id === i.user.id ? i.member : null)), { level: l.level, place: pos, part: l.into / l.next, xp: `${num(l.into)} / ${num(l.next)} XP` }));
-    if (file) return i.editReply(boxed(`**${num(r.xp)}** XP in total · **${num(r.msgs)}** messages · **${dur((r.voice || 0) * 60e3)}** in voice`, file));
-    say(i, glowing(embed(`### Level ${l.level} · #${pos}\n${bar(l.into / l.next)}\n-# ${num(l.into)} / ${num(l.next)} XP to level ${l.level + 1}\n**${num(r.xp)}** XP in total · **${num(r.msgs)}** messages · **${dur((r.voice || 0) * 60e3)}** in voice`, { author: { name: u.globalName || u.username, iconURL: u.displayAvatarURL({ size: 128 }) }, color: COLOR.pink }), u.displayAvatarURL({ extension: 'png', forceStatic: true, size: 1024 })));
+    if (file) return i.editReply(boxed(`**${num(r.xp)}** XP in total · **${num(r.msgs)}** messages · **${dur((r.voice || 0) * 60e3)}** in voice${nextRole(i.guild, l.level)}`, file));
+    say(i, glowing(embed(`### Level ${l.level} · #${pos}\n${bar(l.into / l.next)}\n-# ${num(l.into)} / ${num(l.next)} XP to level ${l.level + 1}\n**${num(r.xp)}** XP in total · **${num(r.msgs)}** messages · **${dur((r.voice || 0) * 60e3)}** in voice${nextRole(i.guild, l.level)}`, { author: { name: u.globalName || u.username, iconURL: u.displayAvatarURL({ size: 128 }) }, color: COLOR.pink }), u.displayAvatarURL({ extension: 'png', forceStatic: true, size: 1024 })));
   });
   B.slash(new S().setName('leaderboard').setDescription('Top members').addStringOption(o => o.setName('by').setDescription('Sort by').addChoices({ name: 'levels', value: 'xp' }, { name: 'cookies (economy)', value: 'money' }, { name: 'messages', value: 'msgs' }, { name: 'time in voice', value: 'voice' }, { name: 'XP this week', value: 'week' }, { name: 'invites', value: 'invites' })), async i => {
     const by = i.options.getString('by') || 'xp';
@@ -157,7 +166,7 @@ export function register() {
       const u = i.options.getUser('user'), r = row(i.guild.id, u.id);
       const n = setLevel(i.guild.id, u.id, sub === 'set' ? { level: i.options.getInteger('level') } : { xp: r.xp + i.options.getInteger('xp') });
       if (!i.deferred && !i.replied) await i.deferReply(); const m = u.bot ? null : await i.guild.members.fetch(u.id).catch(() => null);
-      return ok(i, `${u} is now level ${n.level} (${num(n.xp)} XP).${m ? rolesSay(await syncRoles(m, n.level, { down: true })) : ''}`);
+      return ok(i, `${u} is now level ${n.level} (${num(n.xp)} XP).${m ? rolesSay(await syncRoles(m, n.level, { down: true })) : ''}${m && n.level > levelOf(r.xp).level && await levelUp(m, levelOf(r.xp).level, n.level, i.channel) ? `\nThe level-up message is ${settings(i.guild).levels.channel ? `in <#${settings(i.guild).levels.channel}>` : 'here'}.` : ''}`);
     }
     if (sub === 'reset') { const u = i.options.getUser('user'); resetLevels(i.guild.id, u?.id); return ok(i, u ? `Reset ${u}.` : 'Reset everyone\'s levels.'); }
   });

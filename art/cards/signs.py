@@ -4,9 +4,17 @@ from PIL import ImageFont,ImageDraw
 from moves import SHADE as _SH, pr as _pr
 KIT='/home/claude/bear/bot/assets/kit/'; FT='/home/claude/bear/bot/assets/cards/Fredoka_700Bold.ttf'
 s1=lambda t,n,a=1,o=0: a*math.sin((t/n+o)*2*math.pi)
+_w={}
+def _word(t,size,line,col,edge,up=4):   # one line of letters with smooth edges; the middles of o, a, e, d… are open, with a thin line inside
+    k=(t,size,line,col,edge)
+    if k in _w: return _w[k]
+    import cv2
+    F=ImageFont.truetype(FT,size*up); w=round(F.getlength(t)/up)+line*2+8; h=round(size*1.5)+line*2; m=Image.new('L',(w*up,h*up)); ImageDraw.Draw(m).text((w*up/2,h*up/2),t,font=F,anchor='mm',fill=255); f=(np.array(m)>127).astype(np.uint8)
+    n,lab=cv2.connectedComponents(1-f,connectivity=4); hole=(f==0)&(lab!=lab[0,0]); d=cv2.distanceTransform(1-f,cv2.DIST_L2,5); rim=max(1.4,size*.035)*up; e=((d<=line*up)&~(hole&(d>rim))).astype(np.uint8)
+    a=lambda q: cv2.resize(q.astype(np.float32),(w,h),interpolation=cv2.INTER_AREA); E,Fi=a(e),a(f); hx3=lambda c: np.array([int(c.lstrip('#')[i:i+2],16) for i in(0,2,4)],np.float32); rgb=hx3(edge)*(1-Fi[...,None])+hx3(col)*Fi[...,None]
+    _w[k]=Image.fromarray(np.dstack([rgb,np.maximum(E,Fi)*255]).round().astype(np.uint8),'RGBA'); return _w[k]
 def words(im,big,small,x,col,edge):
-    d=ImageDraw.Draw(im); F=ImageFont.truetype(FT,82); f=ImageFont.truetype(FT,31); w=max(d.textlength(big,font=F),1)
-    d.text((x,98),big,font=F,anchor='mm',fill=col,stroke_width=11,stroke_fill=edge); d.text((x,168),small,font=f,anchor='mm',fill=col,stroke_width=6,stroke_fill=edge)
+    for t,y,z,l in((big,98,82,11),(small,168,31,6)): q=_word(t,z,l,col,edge); im.paste(q,(round(x-q.width/2),round(y-q.height/2)),q)
 def gif(path,ims,ms,cols=128):
     q=Image.new('RGB',(ims[0].width,ims[0].height*min(4,len(ims)))); [q.paste(ims[k*len(ims)//min(4,len(ims))],(0,ims[0].height*k)) for k in range(min(4,len(ims)))]; p=q.quantize(cols,dither=0); g=[i.quantize(palette=p,dither=0) for i in ims]; g[0].save(path,save_all=True,append_images=g[1:],duration=ms,loop=0,optimize=False,disposal=1); print(path.split('/')[-1],os.path.getsize(path)//1024,'KB')
 W,H=240,60

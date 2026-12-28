@@ -10,6 +10,7 @@ import ffmpegPath from 'ffmpeg-static';
 import { config } from './config.js';
 import { db } from './db.js';
 import { log } from './log.js';
+import { best, meant, songById } from './find.js';
 
 export const FFMPEG = process.env.FFMPEG_PATH || ffmpegPath || 'ffmpeg';
 const BIN = path.join(config.dataDir, 'bin'), WORK = path.join(config.dataDir, 'cache', 'media'), TMP = path.join(config.dataDir, 'tmp');
@@ -109,7 +110,7 @@ export const drop = dir => dir ? fsp.rm(dir, { recursive: true, force: true }).c
 /* ---- videos for the chat ---- */
 export async function probe(file) {
   const e = await new Promise(r => { const p = spawn(FFMPEG, ['-hide_banner', '-nostdin', '-i', file], { windowsHide: true }); let s = ''; p.stderr.on('data', d => { s += d; }); p.on('close', () => r(s)); p.on('error', () => r('')); });
-  const d = e.match(/Duration: (\d+):(\d+):([\d.]+)/), v = e.match(/Video: (\w+)[^\n]*?(yuv\w+)?[^\n]*?, (\d{2,5})x(\d{2,5})/); return { duration: d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : 0, video: v?.[1] || null, pix: /yuv420p\b/.test(e), w: +v?.[3] || 0, h: +v?.[4] || 0, audio: /Audio: /.test(e), mp4: /Input #0, mov,mp4/.test(e) };
+  const d = e.match(/Duration: (\d+):(\d+):([\d.]+)/), v = e.match(/Video: (\w+)[^\n]*?(yuv\w+)?[^\n]*?, (\d{2,5})x(\d{2,5})/); return { duration: d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : 0, video: v?.[1] || null, pix: /yuv420p\b/.test(e), w: +v?.[3] || 0, h: +v?.[4] || 0, audio: /Audio: /.test(e), codec: e.match(/Audio: (\w+)/)?.[1] || '', kbps: +(e.match(/Audio: [^\n]*?(\d+) kb\/s/)?.[1] || e.match(/bitrate: (\d+) kb\/s/)?.[1] || 0), rate: +(e.match(/Audio: [^\n]*?(\d+) Hz/)?.[1] || 0), mp4: /Input #0, mov,mp4/.test(e) };
 }
 // H.264 in an mp4 that fits: Discord plays that everywhere, also on iPhones
 export async function fit(file, limit) {
@@ -148,21 +149,41 @@ async function spotify(link) {
   if (!/(^|\.)spotify\.com$/.test(u.hostname) || !/\/track\/[A-Za-z0-9]+/.test(u.pathname)) throw new Error('only single Spotify songs work, not albums or playlists');
   const s = spotifyPage(await r.text()); if (!s) throw new Error('Spotify didn\'t say which song that is'); return s;
 }
-async function search(words) {
-  let last; for (const s of ['ytsearch1:', 'scsearch1:']) { try { const i = await look(s + words); if (usable(i)) return i; } catch (e) { last = e; } } throw last || new Error('I couldn\'t find that song');
+// a list of songs behind a search, an artist's page or a playlist: names and lengths only, one quick request
+export const list = async (target, n) => { const { out } = await run(await tool(), [...base().filter(x => x !== '--no-playlist'), '--flat-playlist', '--playlist-items', `1:${n}`, '-J', '--', target], 45e3); const j = JSON.parse(out); const page = String(j.uploader || j.channel || (/^soundcloud:user/i.test(j.extractor || '') ? j.title : '') || '').replace(/\s*\((?:All|Tracks|Popular Tracks)\)$/i, ''); return (j.entries || []).filter(e => e && (e.url || e.webpage_url)).map(e => ({ ...e, url: e.webpage_url || e.url, uploader: e.uploader || e.channel || page })); };
+export const net = { list, look }; // the tests put pretend ones here
+export async function search(words, want) { // (1.11) looks at eight and takes the right one; before, it was always the first
+  let last;
+  for (const s of ['ytsearch8:', 'scsearch8:']) {
+    let l = []; try { l = best(await net.list(s + words, 8), words, want); } catch (e) { last = e; }
+    for (const { e } of l.slice(0, 2)) try { const i = await net.look(e.url); if (usable(i)) return i; } catch (x) { last = x; if (/doesn't let this server/.test(x.message)) break; }
+  }
+  throw last || new Error('I couldn\'t find that song');
 }
+// (1.11) Which of the versions a site offers: the original language, then the most sound. Without the "abr" SoundCloud's 64 kbps Opus won
+// against its 128 kbps mp3, because the program likes Opus more. "drc" are YouTube's copies with squashed loudness.
+export const SOUND = ['-f', 'ba[format_id!*=drc]/ba/b', '-S', 'lang,quality,abr,acodec'];
 const usable = i => !(i.formats?.length && i.formats.every(f => /preview/i.test(f.format_id || '')));
+/** only the file of one address, best sound */
+export const sound = link => queued(async () => { const i = await net.look(link); if (!usable(i) || i.is_live) throw new Error('no full song there'); return fetchInfo(i, [...SOUND, '--max-filesize', '60M'], 120e3); });
 export async function song(q) {
   return queued(async () => {
-    const site = /^https?:\/\//i.test(q) ? songSite(q) : null, sp = site === 'Spotify' ? await spotify(q) : null;
-    const info = sp ? await search(`${sp.artist} ${sp.title}`.trim()) : site ? await look(q) : await search(q);
+    const site = /^https?:\/\//i.test(q) ? songSite(q) : null, sp = site === 'Spotify' ? await spotify(q) : null, dz = /^dz:\d+$/.test(q) ? await songById(q.slice(3)) : null; if (q.startsWith('dz:') && !dz) throw new Error('I couldn\'t look that song up, type its name instead');
+    const want = site && !sp ? null : dz || await meant(sp ? `${sp.artist} ${sp.title}` : q), info = site && !sp ? await look(q) : await search(want ? `${want.artist} ${want.title}` : sp ? `${sp.artist} ${sp.title}`.trim() : q, want), sure = want && (!info.duration || !want.duration || Math.abs(info.duration - want.duration) < 25) ? want : null;
     if (!usable(info)) throw new Error('SoundCloud only gives a 30-second preview of that song');
     if (info.is_live || info.live_status === 'is_live') throw new Error('livestreams don\'t work');
     if ((info.duration || 0) > 2 * 3600) throw new Error('that is longer than two hours');
-    const got = await fetchInfo(info, ['-f', 'ba/b', '--max-filesize', config.maxUploadMB + 'M'], 180e3), p = await probe(got.file);
+    const got = await fetchInfo(info, [...SOUND, '--max-filesize', config.maxUploadMB + 'M'], 180e3), p = await probe(got.file);
     if (!p.audio) { await drop(got.dir); throw new Error('there is no sound in it'); }
-    return { dir: got.dir, file: got.file, title: sp?.title || info.track || info.title || 'song', artist: sp?.artist || info.artist || info.uploader || info.channel || '', album: info.album || '', duration: p.duration || info.duration || 0,
-      coverUrl: sp?.cover || (/^https:\/\//.test(info.thumbnail || '') ? info.thumbnail : null), url: info.webpage_url || null };
+    return { dir: got.dir, file: got.file, title: sp?.title || sure?.title || info.track || info.title || 'song', artist: sp?.artist || sure?.artist || info.artist || String(info.uploader || info.channel || '').replace(/ - Topic$/, ''), album: sure?.album || info.album || '', codec: p.codec, quality: `${p.codec} ${p.kbps ? p.kbps + ' kbps' : ''} from ${info.extractor_key || 'the web'}`, duration: p.duration || info.duration || 0,
+      coverUrl: sp?.cover || sure?.cover || (/^https:\/\//.test(info.thumbnail || '') ? info.thumbnail : null), url: info.webpage_url || null };
   });
 }
+/** Opus in steps of 20 ms is what Discord wants: such a file can go out untouched, without losing anything by converting it again */
+export async function ready(file) {
+  try { const { out } = await run(FFMPEG, ['-v', 'error', '-nostdin', '-i', file, '-map', '0:a:0', '-c:a', 'copy', '-t', '20', '-f', 'framecrc', 'pipe:1'], 15e3); const tb = out.match(/#tb 0: (\d+)\/(\d+)/), rows = out.split('\n').filter(l => /^0,/.test(l)); if (!tb || rows.length < 20 || !/#codec_id 0: opus/.test(out)) return false; return rows.slice(0, -1).every(l => Math.abs(+l.split(',')[3] * tb[1] / tb[2] - .02) < .0006); } catch { return false; }
+}
+/** the songs of a playlist (YouTube, SoundCloud) or of an artist's page: names now, the sound when it is their turn */
+export const isList = q => { let u; try { u = new URL(q); } catch { return false; } const s = songSite(q); return s === 'YouTube' ? /^\/playlist$/.test(u.pathname) && !!u.searchParams.get('list') : s === 'SoundCloud' ? /^\/[^/]+\/sets\/[^/]+\/?$/.test(u.pathname) : false; };
+export async function songList(link, most = 50) { const l = (await queued(() => net.list(link, most))).filter(e => songSite(e.url) && !/^\[(private|deleted) video\]$/i.test(e.title || '')); if (!l.length) throw new Error('that list is empty or private'); return l.map((e, k) => ({ q: e.url, title: e.title || `song ${k + 1}`, artist: String(e.uploader || '').replace(/ - Topic$/, ''), album: '', duration: e.duration || 0, coverUrl: null })); }
 export async function tidy(inUse = new Set()) { for (const root of [WORK, TMP]) for (const d of await fsp.readdir(root).catch(() => [])) { const f = path.join(root, d), s = await fsp.stat(f).catch(() => null); if (s && Date.now() - s.mtimeMs > 6 * 3600e3 && ![...inUse].some(x => x && String(x).startsWith(f + path.sep))) await drop(f); } }

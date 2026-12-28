@@ -44,3 +44,6 @@ dialog{border:1px solid var(--line);border-radius:24px;background:var(--card);co
 @media(max-width:860px){.r .m{flex:1 1 170px}}
 .save:not(.on){visibility:hidden}.chart{height:auto!important}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* (1.11) the level roles as a row of steps */
+.path{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:12px}.step{background:var(--card2);border:1px solid var(--line);border-top:4px solid var(--c);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:3px;min-width:0}.step b{font-size:24px;line-height:1.1;color:var(--c)}.step strong{overflow-wrap:anywhere}.step span{font-size:13.5px;color:var(--mu)}.step small{color:var(--mu);margin-top:auto;padding-top:6px;font-size:12.5px}
+main .card+.cat{margin-top:16px}.songs{max-height:420px;overflow:auto}

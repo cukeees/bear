@@ -2,6 +2,10 @@ from big import *
 from pixbear import bear,arm,cookie,heart,note
 import big, pixbear
 S=lambda t: math.sin(t*math.pi*2); D={}
+def _out(s,c='o',d=False):   # the drawing ends up on a 40 × 40 grid: the line around a shape has to sit on that grid, or half of it gets lost
+    a=s.a[::2,::2]; m=a[...,3]>0; e=np.zeros_like(m); e[1:]|=m[:-1]; e[:-1]|=m[1:]; e[:,1:]|=m[:,:-1]; e[:,:-1]|=m[:,1:]
+    s.a=a.repeat(2,0).repeat(2,1); return s.m((e&~m).repeat(2,0).repeat(2,1),c)
+big.L.out=_out
 def st(name,ms=80): 
     def w(fn): D[name]=(fn,ms); return fn
     return w
@@ -71,13 +75,11 @@ def lol(n=8):
 def night(n=12):
     F=[]
     for k in range(n):
-        b=(1-math.cos(k/12*2*math.pi))/2; z=L(); q=L(); q.el(40,49,30,30,'y2'); q.el(39,48,29,29,'y'); q.el(37,45,26,25,'fff1c2',clip=(XX+YY)%2==0); q.a[(XX-44)**2+(YY-32)**2<=25.5**2]=0; q.out(); z.over(q)
-        c=cookie(46,46-b*.8,20,'shut',m='tiny' if b<.5 else 'o',sq=b*1.1,ang=.3); z.over(c); 
-        w=L(); w.line([(29,27-b),(38,14-b),(52,11),(61,22+b*2)],1,'h2'); 
-        for j in range(12): t=j/11; w.el(46-13*(1-t)+t*0+0,24-b-t*13,12*(1-t)+2.4,2,('h3','h4')[j//3%2])
-        w.line([(47,12-b),(56,13-b*.5),(62,20+b*2)],2,'h3'); w.out(); w.el(63,24+b*2,3.4,3.4,'w'); w.el(47,25.5-b,15.5,2.8,'w'); w.out(); z.over(w)
-        for i in range(3): t=((k+i*4)%12)/12; t<.92 and zz(z,round(66+S(t)*2),round(40-t*34),4+round(t*4))
-        for i,(x,y) in enumerate(((8,12),(22,5),(70,62),(6,38))): z.art(x-1,y-1,['.y.','yyy','.y.'] if (k//2+i)%3 else ['...','.y.','...'])
+        b=(1-math.cos(k/12*2*math.pi))/2; z=L(); q=L(); q.el(34,37,31,31,'y2'); q.el(33,36,29.5,29.5,'y'); q.el(29,35,24,24,'fff1c2'); q.a[(XX-46)**2+(YY-30)**2<=25**2]=0; q.out().out(); z.over(q)
+        z.over(cookie(44,40-b,20,'shut',m='tiny' if b<.5 else 'o',sq=b*1.1,ang=.3)); w=L()
+        for j in range(24): t=j/23; x=44+t*t*20; y=22-b-math.sin(t*2.2)*13; r=13*(1-t)+2; w.el(x,max(y,r+3),r,r*.8,('h2','h3')[j//4%2])     # the cap, flopped over to the right
+        w.a[YY>25-b]=0; w.out(); z.over(w); w=L(); w.el(65,20-b+b*2,3.6,3.6,'w'); w.out(); z.over(w); w=L(); w.el(44,25-b,17,3.4,'w'); w.out(); z.over(w)
+        for i,(x,y) in enumerate(((10,8),(4,64),(72,52),(20,4))): z.art(x-1,y-1,['.y.','yyy','.y.'] if (k//2+i)%3 else ['...','.y.','...'])
         text(z,'good night',64,'w'); F.append(z)
     return F
 @st('rage',55)
@@ -88,8 +90,8 @@ def rage(n=8):
         for a_,b_ in(('f1','a63d33'),('f2','c9503c'),('f3','dd6a4c'),('f4','ee8a66')): 
             for t in(0,): z.m((z.a[...,0]==RGB[a_][0])&(z.a[...,1]==RGB[a_][1])&(YY<34+((XX+YY)%2)*4),b_)
         for s in(-1,1):
-            for j in range(3): t=(k+j*3)%8; z.el(39.5+s*(27+t*1.4),14-t*.9,2+t*.3,1.8+t*.3,'cr' if t<5 else 'cr3')
-        z.art(60,2+(k%2),['r..r.','.rr.r','r....','.rr.r','r..r.']); F.append(z)
+            p=L(); [p.el(39.5+s*(27+t*1.3),13-t*.8,2.6+t*.35,2.4+t*.35,'cr') for t in ((k+j*4)%8 for j in range(2))]; z.over(p.out())
+        pass; F.append(z)
     return F
 def conf(z,t,n=22,seed=4):
     random.seed(seed)
@@ -98,7 +100,7 @@ def conf(z,t,n=22,seed=4):
 def gg(n=12):
     F=[]
     for k in range(n):
-        h=[0,0,5,9,11,9,5,0,0,0,0,0][k]; sq=[1,3,-1.4,-1,-.5,-1,-1.4,3,1.6,0,-.6,0][k]; q=L(); conf(q,k); z=L().over(q); z.over(cookie(39.5,32-h+max(0,sq),27,'happy' if h else 'open',m='big',sq=sq,ang=h*.02)); text(z,'gg',48,'y',size=2,edge_='o'); F.append(z)
+        h=[0,0,5,9,11,9,5,0,0,0,0,0][k]; sq=[1,3,-1.4,-1,-.5,-1,-1.4,3,1.6,0,-.6,0][k]; q=L(); conf(q,k); z=L().over(q); z.over(cookie(39.5,36-h*.8+max(0,sq),22,'happy' if h else 'open',m='big',sq=sq,ang=h*.02)); text(z,'gg',48,'y',size=2,edge_='o'); F.append(z)
     return F
 @st('bath',110)
 def bath(n=12):
@@ -149,7 +151,7 @@ def party(n=12):
     for k in range(n):
         o=[0,1,2,3,4,4,4,3,2,1,0,0][k]; z=L(); q=L(); conf(q,k,20,9); z.over(q); b=bear(hy=4-[0,0,1,2,2,2,1,1,0,0,0,0][k],e='happy',m=None,phones=False,ears=(-o*.3,-o*.3)); z.over(b); h=L()
         for j in range(20): w=j*.55; h.rect(40-w,1+j,2*w+1,1,('r','y','u1')[(j//4)%3])
-        h.out(); h.el(40,2,2.8,2.4,'w'); h.out(); z.over(h,0,3-[0,0,1,2,2,2,1,1,0,0,0,0][k]); p=L(); p.rect(39,49,4,5,'v'); [p.rect(42+i*4,49.5,4,4,('r','cr')[i%2]) for i in range(o*2)]; p.el(43+o*8,51.4,2.8,2.8,'r'); p.out(); z.over(p); F.append(z)
+        h.out(); h.el(40,3,3,3,'w'); h.out(); z.over(h,0,3-[0,0,1,1,1,1,1,1,0,0,0,0][k]); p=L(); p.rect(39,49,4,5,'v'); [p.rect(42+i*4,49.5,4,4,('r','cr')[i%2]) for i in range(o*2)]; p.el(43+o*8,51.4,2.8,2.8,'r'); p.out(); z.over(p); F.append(z)
     return F
 @st('nope',75)
 def nope(n=10):

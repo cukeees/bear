@@ -115,18 +115,23 @@ def bake(k):
     if k>7: q.over(it(SP2,5,11)); q.over(it(SP2,31,12))
     return q
 a('bake',bake,10,[220]*8+[250,600])
-def crumble(k):
-    if k<2: return ck('bead' if k==0 else 'wide','cat' if k==0 else 'o',dx=0) if 0 else ck('bead' if k==0 else 'wide','cat' if k==0 else 'o')
-    q=ck('wide','scream',ch=False); z=G(); random.seed(2)
-    for by in range(0,40,6):
-        for bx in range(0,40,6):
-            f=(k-1)*(1+random.random()*1.4); dx=round((bx-17)*.06*(k-1)); dy=round(min(36-by*.93,f*f*1.0))
-            for y in range(by,min(40,by+6)):
-                for x in range(bx,min(40,bx+6)):
-                    if q.g[y,x]!='': z.put(x+dx,min(39,y+dy),q.g[y,x])
+def crumble(k):   # it breaks into round-ish pieces, each with its own outline, and they land in a heap
+    base=ck('wide' if k<2 else 'x','o' if k<2 else 'wob',legs=None,arms=None,cy=19.5+(k==1),r=14)
+    if k<2:
+        if k==1:
+            for x,y in((19,6),(20,7),(19,8),(18,9),(19,10),(20,11),(11,28),(12,27),(13,28),(28,27),(27,26),(28,25)): base.put(x,y,'o')
+        return base
+    C=[(13,12),(23,10),(29,18),(10,21),(20,20),(28,28),(15,29),(22,31)]; H=[(8,33),(17,28),(29,33),(3,35),(21,34),(34,35),(13,35),(25,30)]; t=min(1,(k-1)/5); z=G(); owner=[[min(range(8),key=lambda c:(x-C[c][0])**2+(y-C[c][1])**2) for x in range(N)] for y in range(N)]
+    for c in(1,4,7,0,2,3,5,6):
+        q=G(); cx,cy=C[c]; hx_,hy=H[c]; dx=round((hx_-cx)*t); dy=round((hy-cy)*t*t-5*math.sin(t*math.pi)*(1-t))
+        for y in range(N):
+            for x in range(N):
+                g=base.g[y,x]
+                if g not in('','o') and owner[y][x]==c and (x-cx)**2+(y-cy)**2<=(7-2.2*t)**2 and 0<=x+dx<N and 1<=y+dy<N-1: q.g[y+dy,x+dx]='n2' if g in('w','k','r','t','c') else g
+        q.out(); z.over(q)
     return z
 a('crumble',crumble,8,[500,250,90,90,90,90,90,600])
-a('wave',lambda k: add(lean(ck('joy','big',ang=.12*[0,1,0,-1][k%4]),[0,4,0,-4][k%4]),it(['w.w.w','w.w..','www.w','w.w.w','w.w.w'],33,1+k%2)),4,130)
+a('wave',lambda k: add(lean(ck('joy','big',ang=.12*[0,1,0,-1][k%4]),[0,4,0,-4][k%4]),it(['.ppppppp.','ppwpwpwpp','ppwpwpppp','ppwwwpwpp','ppwpwpwpp','ppwpwpwpp','.ppppppp.','.pp......'],30,1+k%2)),4,130)
 def csob(k):
     q=ck('closedsad','scream','sad',cy=18+k%2,ch=False,arms=((2,-3),(-2,-3)))
     for i in range(4):
@@ -212,7 +217,10 @@ def flipc(k):
         sx=19.5+(x-19.5)/w
         if 0<=sx<N: z.g[:,x]=q.g[:,int(sx)]
     if w<.5: 
-        for y in range(6,33): z.g[y,15:24]='o'; z.g[y,16:23]='n2'; z.g[y,16:18]='n1'
+        z=G()   # seen from the side: a thin cookie with round ends
+        for y in range(5,34): e=2 if y in(5,33) else 1 if y in(6,32) else 0; z.g[y,15+e:24-e]='o'
+        for y in range(6,33): e=1 if y in(6,32) else 0; z.g[y,16+e:23-e]='n2'; z.g[y,16+e:18]='n1'; z.g[y,21:23-e]='n3'
+        for y in(11,18,25): z.g[y:y+2,18:20]='f'
     return z
 a('spin',flipc,8,75)
 assert len(S)==25 and len(A)==25,(len(S),len(A))
