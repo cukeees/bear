@@ -39,7 +39,7 @@ async function linkedNow(userId) {
     const j = await brewApi('/api/presence', { headers: { authorization: 'Bearer ' + l.token } });
     if (!j.now) return { idle: true, name: j.name };
     const n = j.now, pos = n.pos == null ? null : n.paused ? n.pos : n.pos + (Date.now() - n.at) / 1000; // free accounts: Brew knows the song, not the second
-    return { title: n.title, artist: n.artist, album: n.album, cover: n.cover, pos: pos == null ? null : Math.min(pos, n.duration || pos), dur: n.duration, paused: n.paused, via: `Brew · @${j.name}` };
+    return { title: n.title, artist: n.artist, album: n.album, cover: n.cover, chosen: !!n.chosen, pos: pos == null ? null : Math.min(pos, n.duration || pos), dur: n.duration, paused: n.paused, via: `Brew · @${j.name}` };
   } catch (e) { if (/401|403/.test(e.message)) db.run('DELETE FROM brew_links WHERE user = ?', userId); return null; }
 }
 /* the /np message: a box with the cover, and a stripe and bar in its colours, and two buttons to vote. Real reactions need bear to be in the server; buttons
@@ -50,10 +50,17 @@ export function voteRow(message) {
   return new ActionRowBuilder().addComponents(b('f', '🔥'), b('t', '🗑️'));
 }
 export const draw = { glow, load, coverFor }; // the tests can break these
+// what somebody plays. The Discord status knows the song at once; a linked account also knows the cover they chose for it themselves, and that one wins.
+const sameSong = (a, b) => { const k = x => String(x || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); return !!k(a.title) && k(a.title) === k(b.title); };
+export async function withOwnCover(userId, quick) {
+  if (!quick) return linkedNow(userId);
+  const l = await Promise.race([linkedNow(userId), sleep(4000).then(() => null)]).catch(() => null);
+  return l && !l.idle && l.cover && sameSong(l, quick) && (l.chosen || !quick.cover) ? { ...quick, cover: l.cover } : quick;
+}
 // the picture of a song: the one that came with it, if it answers. Otherwise the same song is looked up. Songs from somebody's own files have a
 // picture that is only there for 15 minutes, so that one is sent along with the message instead of linked.
 async function pictureOf(n) {
-  const soon = /^https:\/\/cukees\.com\/cv\/n/.test(n.cover || ''), here = n.cover ? await draw.load(n.cover).catch(() => null) : null;
+  const soon = /^https:\/\/(?:cukees\.com|media\.discordapp\.net\/external\/.*cukees\.com)\/cv\//.test(n.cover || ''), here = n.cover ? await draw.load(n.cover).catch(() => null) : null;
   if (here) return soon ? { src: here, url: 'attachment://cover.jpg', files: [new AttachmentBuilder(here, { name: 'cover.jpg' })] } : { src: n.cover, url: n.cover };
   const u = await draw.coverFor(n.title, n.artist).catch(() => null); return u ? { src: u, url: u } : null;
 }
@@ -114,7 +121,7 @@ export function register() {
     const quick = activityAnywhere(i.user.id);
     if (!quick && !linked) return linkFlow(i, 'So `/np` works anywhere, link your Brew account once:\n');
     await i.deferReply(hush ? { flags: 64 } : {});
-    const n = quick || await linkedNow(i.user.id);
+    const n = await withOwnCover(i.user.id, quick);
     if (!n || n.idle) return say(i, n ? 'You aren\'t playing anything on Brew right now.' : 'Brew signed bear out. Type `/np` again to link your account.', { color: COLOR.info });
     return say(i, await nowMessage(i.user, n));
   }, { anywhere: true });
@@ -138,7 +145,7 @@ export function register() {
     if (sub === 'nowplaying') {
       const u = i.options.getUser('user') || i.user, m = i.guild ? await i.guild.members.fetch({ user: u.id, withPresences: true }).catch(() => null) : null;
       await i.deferReply();
-      const n = brewActivity(m) || await linkedNow(u.id);
+      const n = await withOwnCover(u.id, brewActivity(m));
       if (!n) return say(i, `${u.id === i.user.id ? 'You aren\'t' : `**${u.username}** isn't`} playing anything on Brew right now${db.get('SELECT 1 FROM brew_links WHERE user = ?', u.id) ? '' : `.\n-# turn on Discord status in Brew, or \`/brew link\` your account`}.`, { color: COLOR.info });
       if (n.idle) return say(i, `**${u.username}** isn't playing anything on Brew right now.`, { color: COLOR.info });
       return say(i, await nowMessage(u, n));
