@@ -3,6 +3,7 @@
 import { SlashCommandBuilder as S, PermissionFlagsBits as P, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 import { B } from '../bear.js';
 import { db, settings, update } from '../db.js';
+import { isSign } from './server.js';
 import { embed, ok, fail, say, cut, fill, COLOR, isMod } from '../util.js';
 
 const stickyBusy = new Set();
@@ -147,7 +148,7 @@ export function register() {
       }
     }
     if (s.autoPublish.includes(m.channelId) && m.crosspostable) await m.crosspost().catch(() => { });
-    if (s.autoReact[m.channelId]) for (const e of s.autoReact[m.channelId]) await m.react(e).catch(() => { });
+    if (s.autoReact[m.channelId] && !(m.author.id === m.client.user.id && isSign(m))) for (const e of s.autoReact[m.channelId]) await m.react(e).catch(() => { });
     // sticky: repost at the bottom (at most once every 5 seconds per channel)
     const st = db.get('SELECT * FROM sticky WHERE channel = ?', m.channelId);
     if (st && m.id !== st.last && !(m.author.id === m.client.user.id && m.embeds[0]?.footer?.text === '📌 sticky') && !stickyBusy.has(m.channelId)) {

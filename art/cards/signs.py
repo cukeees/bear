@@ -57,7 +57,19 @@ def photos(t):
     if f:
         for a in range(0,360,30): r=8 if t==5 else 12; c.line(207+3*math.cos(math.radians(a)),40+3*math.sin(math.radians(a)),207+r*math.cos(math.radians(a)),40+r*math.sin(math.radians(a)),'ffffff')
     return c
-SG=dict(start=(start,'start here','press verify and come on in','fff6ea','3a1c2e'),roles=(roles,'pick your roles','press one to get it, again to lose it','fff6ea','a93d6c'),music=(music,'music corner','what are you listening to?','fff6ea','2a1234'),help=(help_,'need a hand?','open a ticket, we don\'t bite','fff6ea','2f5d86'),commands=(cmds,'commands','try these ones','fff6ea','2a1410'),photos=(photos,'photos','show us something nice','fff6ea','a2552f'))
+def gifts(t):
+    c=Cv(W,H); c.grad(0,0,W,H,'ffc2d9','f58bb4',4); random.seed(11); P=['fff8ee','ffcc5c','8fc9ee','fff1c2']
+    for i in range(30): x=random.randrange(W); y=(random.randrange(66)+t*66//12)%66-4; c.rect(x,y,2,2,P[i%4])
+    ground(c,51,'b0506f','ffdbe6'); up=[0,0,0,-1,-4,-7,-8,-8,-6,-3,0,1][t]
+    def box(x,y,w,h,a,b,lid):
+        o=Cv(W,H); o.rect(x,y,w,h,a); o.outline(); c.over(o); c.rect(x+w//2-2,y,4,h,b)
+        o=Cv(W,H); o.rect(x-2,y-6+lid,w+4,6,a); o.outline(); c.over(o); c.rect(x+w//2-2,y-6+lid,4,6,b); c.rect(x-2,y-6+lid,w+4,1,'fff8ee')
+        o=Cv(W,H); o.rect(x+w//2-6,y-10+lid,5,4,b); o.rect(x+w//2+1,y-10+lid,5,4,b); o.rect(x+w//2-1,y-9+lid,2,3,b); o.outline(); c.over(o)
+    if up<-3:
+        for i in range(5): a=math.radians(200+i*35); c.rect(20+(10-up/2)*math.cos(a),30+(8-up)*math.sin(a)*.8,2,2,P[i%4])
+    box(8,28,26,25,'8fc9ee','fff8ee',up); box(38,37,16,16,'ffcc5c','f0568c',0)
+    c.spr(rig(hy=[0,0,0,1,2,2,1,0,0,0,0,0][t],e='joy' if 3<t<10 else 'open',m='big' if 3<t<10 else 'smile'),194,20); return c
+SG=dict(gifts=(gifts,'gifts','giveaways land here','fff6ea','8f2f5a'),start=(start,'start here','press verify and come on in','fff6ea','3a1c2e'),roles=(roles,'pick your roles','press one to get it, again to lose it','fff6ea','a93d6c'),music=(music,'music corner','what are you listening to?','fff6ea','2a1234'),help=(help_,'need a hand?','open a ticket, we don\'t bite','fff6ea','2f5d86'),commands=(cmds,'commands','try these ones','fff6ea','2a1410'),photos=(photos,'photos','show us something nice','fff6ea','a2552f'))
 def signs():
     for n,(fn,a,b,col,e) in SG.items():
         F=[]
@@ -109,4 +121,6 @@ def icons():
     S=Image.new('RGB',(5*250+20,2*290+10),(49,51,56)); d=ImageDraw.Draw(S); f=ImageFont.truetype(FT,30)
     for i,n in enumerate(IC): im=Image.open(KIT+f'server/{n}.png').convert('RGB').resize((220,220),Image.LANCZOS); m=Image.new('L',(880,880)); ImageDraw.Draw(m).ellipse((0,0,879,879),fill=255); S.paste(im,(25+i%5*250,15+i//5*290),m.resize((220,220),Image.LANCZOS)); d.text((135+i%5*250,258+i//5*290),f'{i+1} · {n}',font=f,anchor='mm',fill='#fff6ea')
     S.save(KIT+'server.png')
-if __name__=='__main__': signs(); icons()
+if __name__=='__main__':
+    if sys.argv[1:]: SG={k:SG[k] for k in sys.argv[1:]}; signs()
+    else: signs(); icons()

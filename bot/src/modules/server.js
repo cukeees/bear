@@ -137,17 +137,46 @@ export async function applyPlan(guild, actor, ops, tell = async () => { }) {
   }
   keep(); return { done, failed };
 }
-// a sign that stays: a moving picture, a text, maybe buttons. Pinned. Used again in the same channel, the old one goes first
-const SIGNS = ['start', 'roles', 'music', 'help', 'commands', 'photos'];
-async function post(guild, c, o) {
-  const key = `signs:${guild.id}`, all = db.kvGet(key, {}), spot = c.id + ':' + o.sign, ids = []; for (const m of all[spot] || []) await c.messages.fetch(m).then(x => x.delete()).catch(() => { });
-  const m = await c.send(boxed(o.text || '\u200b', new AttachmentBuilder(kitFile(`signs/${o.sign}.gif`), { name: o.sign + '.gif' }), { top: true })); ids.push(m.id); await m.pin?.('server plan').catch(() => { });
-  if (o.with === 'verify') { // bear's older verify messages in this channel would only confuse people
-    const old = await c.messages.fetch({ limit: 50 }).catch(() => null); for (const x of old?.values?.() || []) if (x.author?.id === guild.members.me.id && !ids.includes(x.id) && /"custom_?id":"verify"/i.test(JSON.stringify(x.components?.map(y => y.toJSON?.() ?? y) || []))) await x.delete().catch(() => { });
-    ids.push((await postVerify(c)).id);
+// a sign that stays: a moving picture, a text, maybe buttons. Always the last thing in its channel: signsDown() brings it back down after people wrote.
+// Used again in the same channel, the old one goes
+const SIGNS = ['start', 'roles', 'music', 'help', 'commands', 'photos', 'gifts'], SILENT = 4096;
+const flatParts = m => JSON.stringify(m.components?.map(y => y.toJSON?.() ?? y) || []);
+export const isSign = m => new RegExp(`/(?:${SIGNS.join('|')})\\.gif`).test(flatParts(m)); // bear doesn't react to its own signs
+const drop = async (c, ids) => { for (const m of ids || []) { await c?.messages.fetch(m).then(x => x.delete()).catch(() => { }); db.run('DELETE FROM rolepanels WHERE message = ?', m); } };
+async function post(guild, c, o, quiet) {
+  const key = `signs:${guild.id}`, spot = c.id + ':' + o.sign, ids = [], ch = quiet ? { id: c.id, guild, send: p => c.send({ ...p, flags: Number(p.flags || 0) | SILENT }) } : c;
+  try {
+    ids.push((await ch.send(boxed(o.text || '\u200b', new AttachmentBuilder(kitFile(`signs/${o.sign}.gif`), { name: o.sign + '.gif' }), { top: true }))).id);
+    if (o.with === 'verify') ids.push((await postVerify(ch)).id); if (o.with === 'ticket') ids.push((await postTicketPanel(ch)).id); if (o.with === 'roles') ids.push((await postPanel(guild, ch, o.title || 'pick your roles', o.roles)).id);
+  } catch (e) { await drop(c, ids); throw e; } // half a sign helps nobody: the old one stays
+  const all = db.kvGet(key, {}), before = all[spot]; all[spot] = ids; db.kvSet(key, all); await drop(c, before); // the new one is there before the old one goes
+  if (o.with === 'verify' && !quiet) { // bear's older verify messages in this channel would only confuse people
+    const old = await c.messages.fetch({ limit: 50 }).catch(() => null); for (const x of old?.values?.() || []) if (x.author?.id === guild.members.me.id && !ids.includes(x.id) && /"custom_?id":"verify"/i.test(flatParts(x))) await x.delete().catch(() => { });
   }
-  if (o.with === 'ticket') ids.push((await postTicketPanel(c)).id); if (o.with === 'roles') ids.push((await postPanel(guild, c, o.title || 'pick your roles', o.roles)).id);
-  all[spot] = ids; db.kvSet(key, all); return { do: 'posted', channel: c.id, spot, ids };
+  return { do: 'posted', channel: c.id, spot, ids };
+}
+// what a sign that hangs somewhere says and has, read from the messages themselves
+function readSign(sign, ms) {
+  const say_ = l => { for (const x of l || []) { if (x.type === 10) return x.content; const y = x.components && say_(x.components); if (y) return y; } return ''; }, o = { sign, text: say_(JSON.parse(flatParts(ms[0]))) };
+  if (ms[1]) { const p = db.get('SELECT * FROM rolepanels WHERE message = ?', ms[1].id), t = flatParts(ms[1]); if (p) Object.assign(o, { with: 'roles', title: p.title, roles: JSON.parse(p.roles) }); else if (/"custom_?id":"verify"/i.test(t)) o.with = 'verify'; else if (/"custom_?id":"tk:/i.test(t)) o.with = 'ticket'; else return null; }
+  return o;
+}
+const moved = new Map(), HOUR = 3600e3, CALM = 5 * 60e3;
+/** signs back to the bottom: at most once an hour in each channel, without a notification, and never in the middle of a conversation */
+export async function signsDown(now = Date.now()) {
+  let n = 0; for (const g of B.client.guilds.cache.values()) {
+    if (running.has(g.id)) continue;
+    for (const [spot, ids] of Object.entries(db.kvGet('signs:' + g.id, {}))) try {
+      if (now - (moved.get(spot) || 0) < HOUR - 60e3) continue; const [cid, sign] = spot.split(':'), c = g.channels.cache.get(cid); if (!c || !SIGNS.includes(sign)) continue;
+      const last = [...(await c.messages.fetch({ limit: 10 })).values()].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? 1 : -1)), me = B.client.user.id;
+      for (const m of last) if (m.type === 6 && m.author?.id === me) { await m.delete().catch(() => { }); last.splice(last.indexOf(m), 1); } // "bear pinned a message"
+      if (!last.length || ids.includes(last[0].id)) continue; if (now - (last[0].createdTimestamp || 0) < CALM) continue; // people are talking: the next look is in ten minutes
+      const ms = []; let gone = false; for (const x of ids) { const m = await c.messages.fetch(x).catch(e => { if (e?.code === 10008) gone = true; else throw e; }); if (m) ms.push(m); }
+      if (gone) { const a = db.kvGet('signs:' + g.id, {}); delete a[spot]; db.kvSet('signs:' + g.id, a); continue; } // somebody deleted it on purpose: it doesn't come back
+      const o = readSign(sign, ms); if (!o) continue; await post(g, c, o, true); moved.set(spot, now); n++;
+    } catch (e) { moved.set(spot, now); log.warn('[signs]', e.message); }
+  }
+  return n;
 }
 const deep2 = (v, m) => typeof v === 'string' ? m[v] || v : Array.isArray(v) ? v.map(x => deep2(x, m)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [m[k] || k, deep2(x, m)])) : v;
 export async function undo(guild) {
@@ -161,7 +190,8 @@ export async function undo(guild) {
     else if (o.do === 'gone-role') { const n = await guild.roles.create({ name: o.name, colors: o.colors, hoist: o.hoist, mentionable: o.mentionable, permissions: bits(o.permissions), reason: 'undo' }); again[o.id] = n.id; await guild.roles.setPositions([{ role: n.id, position: o.position }]).catch(() => { }); for (const [cid, x] of o.channels) { const ch = guild.channels.cache.get(cid); if (ch) await setRules(ch, [...rawOvers(ch).filter(y => y.id !== n.id), { ...x, id: n.id }]); } for (const m of o.members) await guild.members.cache.get(m)?.roles.add(n.id, 'undo').catch(() => { }); }
     else if (o.do === 'gone-emoji') await guild.emojis.create({ attachment: Buffer.from(o.data, 'base64'), name: o.name, reason: 'undo' }); else if (o.do === 'made-emoji') await guild.emojis.cache.get(o.id)?.delete('undo');
     else if (o.do === 'gone-channel') { const n = await guild.channels.create({ name: o.name, type: o.type, topic: o.topic || undefined, parent: guild.channels.cache.has(o.parent) ? o.parent : undefined, rateLimitPerUser: o.slowmode || undefined, reason: 'undo' }); await setRules(n, o.set.filter(x => x.type === 'member' || guild.roles.cache.has(x.id))); await n.setPosition?.(o.position).catch(() => { }); }
-    else if (o.do === 'posted') { const c = guild.channels.cache.get(o.channel); for (const m of o.ids) { await c?.messages.fetch(m).then(x => x.delete()).catch(() => { }); db.run('DELETE FROM rolepanels WHERE message = ?', m); } const a = db.kvGet('signs:' + guild.id, {}); delete a[o.spot]; db.kvSet('signs:' + guild.id, a); }
+    else if (o.do === 'posted') { const a = db.kvGet('signs:' + guild.id, {}); await drop(guild.channels.cache.get(o.channel), [...new Set([...o.ids, ...(a[o.spot] || [])])]); // it may have moved down since
+      delete a[o.spot]; db.kvSet('signs:' + guild.id, a); }
     else if (o.do === 'made-sticker') await guild.stickers.cache.get(o.id)?.delete('undo'); else if (o.do === 'made-sound') await guild.soundboardSounds.delete(o.id, 'undo');
     else if (o.do === 'had-icon') await r()?.edit({ icon: o.data ? Buffer.from(o.data, 'base64') : null, ...(o.emoji ? { unicodeEmoji: o.emoji } : {}), reason: 'undo' }); else if (o.do === 'had-picture') await guild.edit({ [o.what]: o.data ? Buffer.from(o.data, 'base64') : null, reason: 'undo' });
     else if (o.do === 'gave-role') { for (const m of o.got) await guild.members.cache.get(m)?.roles.remove(o.role, 'undo').catch(() => { }); } else if (o.do === 'onboarding') await onboard(guild, o, now);
@@ -263,7 +293,7 @@ export function register() {
     if (icon === 'no') return i.update({ embeds: [embed('Okay, it stays the way it is 🧸')], components: [], files: [], attachments: [] }); if (!Object.hasOwn(ICONS, String(icon))) return; if (running.has(gid)) return fail(i, 'A plan is running right now.');
     running.add(gid); try { await i.deferUpdate(); const r = await applyPlan(g, m, [{ do: 'server-picture', what: 'icon', icon }]); await i.editReply({ embeds: [end(r, `**${g.name}** has a new picture: ${ICONS[icon][0]}. \`/server undo\` brings the old one back.`)], components: [], files: [], attachments: [] }); } finally { running.delete(gid); }
   });
-  B.every(6 * 3600e3, () => ideas(), 'ideas'); setTimeout(() => ideas().catch(() => { }), 10 * 60e3).unref?.();
+  B.every(10 * 60e3, () => signsDown(), 'signs'); B.every(6 * 3600e3, () => ideas(), 'ideas'); setTimeout(() => ideas().catch(() => { }), 10 * 60e3).unref?.();
   B.button('srv', async (i, what, id) => {
     const w = waiting.get(id); if (!boss(i) || (w && w.user !== i.user.id)) return fail(i, 'Only the owner of the server can do that.'); waiting.delete(id);
     if (what === 'no') return i.update({ embeds: [embed('Cancelled. Nothing was changed.')], components: [], files: [], attachments: [] });
