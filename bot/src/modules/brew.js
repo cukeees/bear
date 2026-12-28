@@ -50,20 +50,28 @@ export function voteRow(message) {
   const b = (k, e) => { const x = new ButtonBuilder().setCustomId('npv:' + k).setEmoji({ name: e }).setStyle(ButtonStyle.Secondary); return n[k] ? x.setLabel(String(n[k])) : x; };
   return new ActionRowBuilder().addComponents(b('f', '🔥'), b('t', '🗑️'));
 }
-export const draw = { glow, load, coverFor }; // the tests can break these
+export const draw = { glow, load, coverFor, again: 2500 }; // the tests can break these
 // what somebody plays. The Discord status knows the song at once; a linked account also knows the cover they chose for it themselves, and that one wins.
 const sameSong = (a, b) => { const k = x => String(x || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); return !!k(a.title) && k(a.title) === k(b.title); };
 export async function withOwnCover(userId, quick) {
   if (!quick) return linkedNow(userId);
-  const l = await Promise.race([linkedNow(userId), sleep(4000).then(() => null)]).catch(() => null);
-  return l && !l.idle && l.cover && sameSong(l, quick) && (l.chosen || !quick.cover) ? { ...quick, cover: l.cover } : quick;
+  let l = await Promise.race([linkedNow(userId), sleep(4000).then(() => null)]).catch(() => null);
+  // (1.12) just started: Brew is still sending the cover of the file. Asked once more
+  if (l && !l.idle && !l.cover && !quick.cover && sameSong(l, quick)) { await sleep(draw.again); l = await Promise.race([linkedNow(userId), sleep(3000).then(() => null)]).catch(() => null) || l; }
+  if (!l || l.idle || !sameSong(l, quick)) { if (!quick.cover) log.info(`[np] no cover with the song: ${!l ? 'the account isn\'t linked or didn\'t answer' : l.idle ? 'Brew says nothing is playing' : 'Brew says another song is playing'}`); return quick; }
+  if (!l.cover) { if (!quick.cover) log.info('[np] no cover with the song: Brew has none for it (no picture in the file, hidden from Discord, or an app that doesn\'t send it yet)'); return quick; }
+  return l.chosen || !quick.cover ? { ...quick, cover: l.cover, spare: quick.cover } : { ...quick, spare: l.cover };
 }
 // the picture of a song: the one that came with it, if it answers. Otherwise the same song is looked up. Songs from somebody's own files have a
 // picture that is only there for 15 minutes, so that one is sent along with the message instead of linked.
 async function pictureOf(n) {
-  const soon = /^https:\/\/(?:cukees\.com|media\.discordapp\.net\/external\/.*cukees\.com)\/cv\//.test(n.cover || ''), here = n.cover ? await draw.load(n.cover).catch(() => null) : null;
-  if (here) return soon ? { src: here, url: 'attachment://cover.jpg', files: [new AttachmentBuilder(here, { name: 'cover.jpg' })] } : { src: n.cover, url: n.cover };
-  const u = await draw.coverFor(n.title, n.artist).catch(() => null); return u ? { src: u, url: u } : null;
+  for (const c of [n.cover, n.spare]) { // (1.12) the second one when the first doesn't answer any more
+    if (!c) continue;
+    const soon = /^https:\/\/(?:cukees\.com|media\.discordapp\.net\/external\/.*cukees\.com)\/cv\//.test(c), here = await draw.load(c).catch(() => null);
+    if (here) return soon ? { src: here, url: 'attachment://cover.jpg', files: [new AttachmentBuilder(here, { name: 'cover.jpg' })] } : { src: c, url: c };
+    log.info(`[np] a cover didn't load (${soon ? 'the one from Brew' : 'the one from the status'})`);
+  }
+  const u = await draw.coverFor(n.title, n.artist).catch(() => null); if (!u) log.info('[np] no cover found by title and artist either'); return u ? { src: u, url: u } : null;
 }
 async function nowMessage(user, n) {
   const name = user.globalName || user.username, d = n.dur || 0, album = n.album && n.album !== n.title ? n.album : '', V2 = MessageFlags.IsComponentsV2, t = content => ({ type: 10, content });

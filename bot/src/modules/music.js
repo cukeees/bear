@@ -56,6 +56,22 @@ async function trackFromFile(file, o = {}) {
 }
 const fromLib = (row, by) => trackFromFile(row.path, { by, source: 'brew' });
 
+/* (1.12) no gap between songs. The next song's sound is prepared while the one before still plays, and silence recorded at the start or
+   end of a file isn't waited for: ffmpeg listens through each file once (a few seconds of one core at most) and says where it is. */
+export function edgesOf(file) {
+  return new Promise(done => {
+    const p = spawn(FFMPEG, ['-hide_banner', '-nostdin', '-nostats', '-threads', '1', '-i', file, '-map', '0:a:0', '-vn', '-af', 'silencedetect=n=-60dB:d=0.25', '-f', 'null', '-'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    let s = ''; const t = setTimeout(() => p.kill('SIGKILL'), 90e3); p.stderr.on('data', d => { s = (s + d).slice(-60000); }); p.on('error', () => { clearTimeout(t); done(null); });
+    p.on('close', code => {
+      clearTimeout(t); if (code !== 0) return done(null);
+      const time = [...s.matchAll(/time=(\d+):(\d+):([\d.]+)/g)].pop(), total = time ? +time[1] * 3600 + +time[2] * 60 + +time[3] : 0, ev = [...s.matchAll(/silence_(start|end): (-?[\d.]+)/g)].map(m => [m[1], Math.max(0, +m[2])]);
+      const first = ev[0]?.[0] === 'start' && ev[0][1] < 0.05 && ev[1]?.[0] === 'end' ? ev[1][1] : 0, last = ev.at(-1), before = ev.at(-2);
+      // silence up to the very end: ffmpeg says where it began, and its end is the end of the file (older versions leave the end out)
+      const from = last?.[0] === 'start' ? last[1] : last && before?.[0] === 'start' && total && last[1] >= total - 0.15 ? before[1] : null;
+      done({ lead: from != null && from < first + 0.5 ? 0 : first > 0.3 ? first - 0.08 : 0, tail: from != null && from > first + 0.5 ? from + 0.12 : null });
+    });
+  });
+}
 /* ---------------- the player for one server ---------------- */
 export class Player {
   constructor(guild) {
@@ -70,6 +86,7 @@ export class Player {
       if (t.plain && at < 1 && t.duration > 5) { log.warn(`[music] ${t.title}: couldn't go out untouched, converting it`); t.plain = false; return this.start(0); }
       this.next(true);
     });
+    this.watch = setInterval(() => this.prepare(), 500); this.watch.unref?.();
     this.audio.on('error', e => { log.warn(`[music] ${this.guild.name}: ${e.message}`); });
   }
   get current() { return this.queue[this.index] || null; }
@@ -95,8 +112,25 @@ export class Player {
     if (!t || t.file || !t.q) return Promise.resolve(t);
     return t.loading ||= fromWeb(t.q, t.by).then(s => { const known = { title: /^song \d+$/.test(t.title) ? s.title : t.title, artist: t.artist || s.artist }; Object.assign(t, s, known); if (t.gone || this.stopping) cleanup(t); return t; }).finally(() => { t.loading = null; });
   }
+  // which song comes after this one (null: none)
+  get after() { return this.loop === 'track' ? this.current : this.queue[this.index + 1] || (this.loop === 'queue' && this.queue.length ? this.queue[0] : null); }
+  // twice a second while something plays: the next song gets ready 8 seconds before it's needed, and a song ends where its sound ends
+  prepare() {
+    const t = this.current; if (!t?.file || this.stopping || this.seeking || this.audio.state.status !== AudioPlayerStatus.Playing) return;
+    const n = this.after, at = this.position, end = t.edges?.tail || t.duration;
+    for (const x of [n, t]) if (x?.file && x.edges === undefined && at > 1 && !this.measuring) { this.measuring = true; edgesOf(x.file).catch(() => null).then(e => { x.edges = e; this.measuring = false; }); }
+    if (!end || end - at > 8) return;
+    if (this.ready && !this.fits(this.ready, n)) this.drop();
+    if (n?.file && !this.ready && !n.bad && (n.edges !== undefined || end - at < 4)) { const seek = n.plain ? 0 : n.edges?.lead || 0; this.ready = { t: n, seek, volume: this.volume, ...this.stream(n, seek) }; }
+    const r = this.audio.state.resource; if (r) r.silencePaddingFrames = this.ready ? 0 : 5; // nothing between two songs, the usual quiet ending after the last one
+    if (this.ready && t.edges?.tail && end - at < 1 && !this.cut) this.cut = setTimeout(() => { this.cut = null; if (this.current === t && this.ready && !this.stopping && !this.seeking && this.audio.state.status === AudioPlayerStatus.Playing && this.position >= end - 0.1) this.next(true); }, Math.max(0, (end - at) * 1000));
+  }
+  fits(r, t) { return r.t === t && r.volume === this.volume && !r.proc.exitCode && !r.proc.signalCode; }
+  drop() { const r = this.ready; this.ready = null; if (r) { r.proc.stdout.removeAllListeners('data'); r.proc.kill('SIGKILL'); } }
   start(seek = 0) {
     const t = this.current; if (!t) return;
+    const ready = this.ready && !seek && this.fits(this.ready, t) ? this.ready : null; if (ready) this.ready = null; else this.drop();
+    clearTimeout(this.cut); this.cut = null;
     this.kill();
     clearTimeout(this.idleTimer);
     if (!t.file && t.q) {
@@ -105,6 +139,12 @@ export class Player {
       return;
     }
     this.ensure(this.queue[this.index + 1]).catch(() => { });
+    const s = ready || { seek, ...this.stream(t, seek) };
+    this.proc = s.proc; this.offset = s.seek;
+    this.audio.play(s.res);
+    this.seeking = false;
+  }
+  stream(t, seek) {
     const args = ['-hide_banner', '-loglevel', 'error', '-nostdin'];
     if (seek > 0) args.push('-ss', String(seek));
     args.push('-i', t.file, '-map', '0:a:0', '-vn');
@@ -113,13 +153,11 @@ export class Player {
     else args.push('-af', [this.volume !== 100 && `volume=${(this.volume / 100).toFixed(2)}`, this.volume > 100 && 'alimiter=limit=0.95:level=false', 'aresample=48000:resampler=soxr:precision=28'].filter(Boolean).join(','), '-c:a', 'libopus', '-b:a', String(this.bitrate()), '-vbr', 'on', '-compression_level', '10', '-frame_duration', '20', '-application', 'audio', '-ar', '48000', '-ac', '2', '-page_duration', '20000', '-f', 'ogg', 'pipe:1');
     // page_duration: one packet per Ogg page. With the normal pages, loud songs at 384 kbps make packets that run over into
     // the next page; the reader in prism-media can't put those together, froze, and the song was skipped (always the same ones).
-    const p = this.proc = spawn(FFMPEG, args, { windowsHide: true });
+    const p = spawn(FFMPEG, args, { windowsHide: true });
     p.stderr.on('data', d => log.warn(`[ffmpeg] ${String(d).trim().slice(0, 300)}`));
     p.on('error', e => log.error('[ffmpeg] could not start', e.message));
     p.stdout.on('error', () => { });
-    this.offset = seek;
-    this.audio.play(createAudioResource(p.stdout, { inputType: StreamType.OggOpus, metadata: t }));
-    this.seeking = false;
+    return { proc: p, res: createAudioResource(p.stdout, { inputType: StreamType.OggOpus, metadata: t }) };
   }
   kill() { if (this.proc) { this.proc.stdout.removeAllListeners('data'); this.proc.kill('SIGKILL'); this.proc = null; } }
   async next(auto = false) {
@@ -127,7 +165,7 @@ export class Player {
     if (this.index + 1 < this.queue.length) { this.index++; this.start(); return this.announce(); }
     if (this.loop === 'queue' && this.queue.length) { this.index = 0; this.start(); return this.announce(); }
     // finished
-    this.index = this.queue.length; this.kill(); this.audio.stop(true);
+    this.index = this.queue.length; this.drop(); this.kill(); this.audio.stop(true);
     await this.updateNp(true);
     clearTimeout(this.idleTimer);
     if (!settings(this.guild).music.stay) this.idleTimer = setTimeout(() => this.destroy('queue finished'), 3 * 60e3);
@@ -135,7 +173,7 @@ export class Player {
   seekTo(sec) { this.seeking = true; this.start(Math.max(0, Math.min(sec, (this.current?.duration || 1e9) - 1))); }
   setVolume(v) { this.volume = v; if (this.current && !this.paused) this.seekTo(this.position); }
   destroy(why) {
-    this.stopping = true; this.kill(); this.audio.stop(true);
+    this.stopping = true; clearInterval(this.watch); clearTimeout(this.cut); this.drop(); this.kill(); this.audio.stop(true);
     try { this.conn?.destroy(); } catch { }
     clearTimeout(this.idleTimer); clearTimeout(this.aloneTimer);
     this.updateNp(true).catch(() => { });
