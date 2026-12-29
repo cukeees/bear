@@ -43,13 +43,14 @@ CREATE TABLE IF NOT EXISTS applications (id INTEGER PRIMARY KEY AUTOINCREMENT, g
 CREATE TABLE IF NOT EXISTS confessions (id INTEGER PRIMARY KEY AUTOINCREMENT, guild TEXT, num INTEGER, user TEXT, message TEXT, at INTEGER);
 CREATE TABLE IF NOT EXISTS feeds (id INTEGER PRIMARY KEY AUTOINCREMENT, guild TEXT, channel TEXT, url TEXT, name TEXT, text TEXT, seen TEXT, errors INTEGER DEFAULT 0, at INTEGER);
 CREATE TABLE IF NOT EXISTS npvotes (message TEXT, user TEXT, v TEXT, at INTEGER, PRIMARY KEY (message, user));
+CREATE TABLE IF NOT EXISTS npsongs (message TEXT PRIMARY KEY, guild TEXT, user TEXT, title TEXT, artist TEXT, at INTEGER);
 CREATE TABLE IF NOT EXISTS chanstats (guild TEXT, channel TEXT, day TEXT, n INTEGER DEFAULT 0, PRIMARY KEY (guild, channel, day));
 CREATE TABLE IF NOT EXISTS stats (guild TEXT, day TEXT, msgs INTEGER DEFAULT 0, joins INTEGER DEFAULT 0, leaves INTEGER DEFAULT 0, PRIMARY KEY (guild, day));
 `);
 
 // columns added later (ALTER fails harmlessly when the column is there)
 for (const m of ['ALTER TABLE reports ADD COLUMN brew INTEGER DEFAULT 0', 'ALTER TABLE levels ADD COLUMN voice INTEGER DEFAULT 0',
-  'ALTER TABLE stats ADD COLUMN voice INTEGER DEFAULT 0', 'ALTER TABLE stats ADD COLUMN verified INTEGER DEFAULT 0', 'ALTER TABLE stats ADD COLUMN captchafail INTEGER DEFAULT 0']) { try { sql.exec(m); } catch { } }
+  'ALTER TABLE stats ADD COLUMN voice INTEGER DEFAULT 0', 'ALTER TABLE stats ADD COLUMN verified INTEGER DEFAULT 0', 'ALTER TABLE stats ADD COLUMN captchafail INTEGER DEFAULT 0', 'ALTER TABLE giveaways ADD COLUMN level INTEGER DEFAULT 0']) { try { sql.exec(m); } catch { } }
 
 const cache = new Map();
 export const db = {

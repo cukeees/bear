@@ -13,6 +13,9 @@ const TOP = 1000, MAXXP = 1e10; // more than anyone can reach; keeps a wrong set
 export function levelOf(xp) { xp = Math.min(MAXXP, Math.max(0, +xp || 0)); let l = 0; while (l < TOP && xp >= need(l)) { xp -= need(l); l++; } return { level: l, into: xp, next: need(l) }; }
 const row = (g, u) => db.get('SELECT * FROM levels WHERE guild = ? AND user = ?', g, u) || { xp: 0, level: 0, msgs: 0, last: 0, voice: 0 };
 
+/** the level somebody has here */
+export const levelHere = (guild, user) => levelOf(row(guild, user).xp).level;
+
 // (1.10.1) The level roles somebody should have. Used when they level up, and when a level is given by hand (/levels set, givexp, the
 // dashboard): that only wrote the number before, so the role came with the next level-up or never.
 // down: also take the roles of levels they no longer have (only when somebody changed the level on purpose)

@@ -5,27 +5,30 @@ import crypto from 'node:crypto';
 import { B } from '../bear.js';
 import { isOwner } from '../config.js';
 import { db, settings, update, J } from '../db.js';
+import { levelHere } from './levels.js';
 import { embed, ok, fail, say, parseTime, dur, ts, cut, COLOR, isMod } from '../util.js';
 
 /* ---------------- giveaways ---------------- */
 const gwRow = (n, ended) => new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('gw:join').setLabel(ended ? 'ended' : `enter · ${n}`).setEmoji('🎉').setStyle(ButtonStyle.Primary).setDisabled(!!ended));
-const gwCard = g => embed(`**${g.prize}**\n\n${g.ended ? `winner${g.winners > 1 ? 's' : ''}: ${J(g.picked, []).map(u => `<@${u}>`).join(', ') || 'nobody entered'}` : `ends ${ts(g.ends)} (${ts(g.ends, 'f')})`}\nhosted by <@${g.host}> · ${g.winners} winner${g.winners > 1 ? 's' : ''}${g.role ? `\nonly for <@&${g.role}>` : ''}`, { title: '🎉 giveaway', color: g.ended ? COLOR.info : COLOR.pink });
-export async function startGiveaway(ch, { host, prize, winners = 1, ms, role = null }) {
-  const g = { guild: ch.guild.id, channel: ch.id, host, prize, winners, ends: Date.now() + ms, role, entrants: '[]', ended: 0 };
+const gwCard = g => embed(`**${g.prize}**\n\n${g.ended ? `winner${g.winners > 1 ? 's' : ''}: ${J(g.picked, []).map(u => `<@${u}>`).join(', ') || 'nobody entered'}` : `ends ${ts(g.ends)} (${ts(g.ends, 'f')})`}\nhosted by <@${g.host}> · ${g.winners} winner${g.winners > 1 ? 's' : ''}${g.role ? `\nonly for <@&${g.role}>` : ''}${g.level ? `\nonly from **level ${g.level}** up` : ''}`, { title: '🎉 giveaway', color: g.ended ? COLOR.info : COLOR.pink });
+export async function startGiveaway(ch, { host, prize, winners = 1, ms, role = null, level = 0 }) {
+  const g = { guild: ch.guild.id, channel: ch.id, host, prize, winners, ends: Date.now() + ms, role, level: Math.max(0, Math.min(500, Math.floor(+level) || 0)), entrants: '[]', ended: 0 };
   const m = await ch.send({ embeds: [gwCard(g)], components: [gwRow(0)] });
-  db.run('INSERT INTO giveaways (message, guild, channel, host, prize, winners, ends, role) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', m.id, g.guild, g.channel, g.host, g.prize, g.winners, g.ends, g.role);
+  db.run('INSERT INTO giveaways (message, guild, channel, host, prize, winners, ends, role, level) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', m.id, g.guild, g.channel, g.host, g.prize, g.winners, g.ends, g.role, g.level);
   return g;
 }
 export async function endGiveaway(g, reroll = false) {
   const guild = B.client.guilds.cache.get(g.guild), ch = guild?.channels.cache.get(g.channel);
   const pool = J(g.entrants, []).filter(u => !reroll || !J(g.picked, []).includes(u)); for (let k = pool.length - 1; k > 0; k--) { const r = crypto.randomInt(k + 1); [pool[k], pool[r]] = [pool[r], pool[k]]; } // everyone has the same chance
-  const picked = pool.slice(0, g.winners);
+  // (1.13) somebody who left the server can't win any more. Only when Discord says so: a hiccup throws nobody out
+  const picked = []; for (const u of pool) { if (picked.length >= g.winners) break; if (guild && await guild.members.fetch(u).then(() => false, e => e?.code === 10007 || e?.code === 10013)) continue; picked.push(u); }
   db.run('UPDATE giveaways SET ended = 1, picked = ? WHERE message = ?', JSON.stringify(picked), g.message);
   g.ended = 1; g.picked = JSON.stringify(picked);
   if (!ch) return picked;
   const msg = await ch.messages.fetch(g.message).catch(() => null);
   if (msg) await msg.edit({ embeds: [gwCard(g)], components: [gwRow(J(g.entrants, []).length, true)] }).catch(() => { });
   await ch.send({ content: picked.length ? `🎉 ${picked.map(u => `<@${u}>`).join(', ')} won **${g.prize}**!${reroll ? ' (reroll)' : ''}` : `nobody entered the **${g.prize}** giveaway 🧸`, ...(msg ? { reply: { messageReference: msg.id } } : {}) }).catch(() => { });
+  for (const u of picked) B.client.users.fetch(u).then(x => x.send({ embeds: [embed(`you won **${g.prize}** in **${guild.name}** 🎉\n[to the giveaway](https://discord.com/channels/${g.guild}/${g.channel}/${g.message})`, { color: COLOR.pink })] })).catch(() => { }); // (1.13) their DMs may be closed
   return picked;
 }
 
@@ -46,14 +49,14 @@ export function register() {
   B.slash(new S().setName('giveaway').setDescription('Giveaways').setDefaultMemberPermissions(P.ManageGuild)
     .addSubcommand(s => s.setName('start').setDescription('Start a giveaway here').addStringOption(o => o.setName('prize').setDescription('Prize').setRequired(true).setMaxLength(200))
       .addStringOption(o => o.setName('duration').setDescription('e.g. 1h, 2d').setRequired(true)).addIntegerOption(o => o.setName('winners').setDescription('How many winners').setMinValue(1).setMaxValue(20))
-      .addRoleOption(o => o.setName('only_role').setDescription('Only people with this role can enter')))
+      .addRoleOption(o => o.setName('only_role').setDescription('Only people with this role can enter')).addIntegerOption(o => o.setName('min_level').setDescription('Only people from this level up can enter, e.g. 5 or 10').setMinValue(1).setMaxValue(500)))
     .addSubcommand(s => s.setName('end').setDescription('End a giveaway now').addStringOption(o => o.setName('message_id').setDescription('Giveaway message ID').setRequired(true)))
     .addSubcommand(s => s.setName('reroll').setDescription('Pick new winners').addStringOption(o => o.setName('message_id').setDescription('Giveaway message ID').setRequired(true)))
     .addSubcommand(s => s.setName('list').setDescription('Running giveaways')), async i => {
     const sub = i.options.getSubcommand();
     if (sub === 'start') {
       const d = parseTime(i.options.getString('duration')); if (!d || d < 10e3) return fail(i, 'Give a duration like `1h` or `2d`.');
-      const g = await startGiveaway(i.channel, { host: i.user.id, prize: i.options.getString('prize'), winners: i.options.getInteger('winners') || 1, ms: d, role: i.options.getRole('only_role')?.id });
+      const g = await startGiveaway(i.channel, { host: i.user.id, prize: i.options.getString('prize'), winners: i.options.getInteger('winners') || 1, ms: d, role: i.options.getRole('only_role')?.id, level: i.options.getInteger('min_level') || 0 });
       return ok(i, `Giveaway started, ends ${ts(g.ends)}.`, { ephemeral: true });
     }
     if (sub === 'list') { const r = db.all('SELECT * FROM giveaways WHERE guild = ? AND ended = 0', i.guild.id); return say(i, r.map(g => `**${g.prize}** in <#${g.channel}> · ends ${ts(g.ends)} · ${J(g.entrants, []).length} entries · \`${g.message}\``).join('\n') || 'No giveaways running.', { ephemeral: true }); }
@@ -66,6 +69,7 @@ export function register() {
     const g = db.get('SELECT * FROM giveaways WHERE message = ?', i.message.id); if (!g || g.ended) return fail(i, 'This giveaway is over.');
     if (g.role && !i.member.roles.cache.has(g.role)) return fail(i, `Only <@&${g.role}> can enter.`);
     const e = J(g.entrants, []), k = e.indexOf(i.user.id), joined = k < 0;
+    if (joined && g.level) { const l = levelHere(i.guild.id, i.user.id); if (l < g.level) return fail(i, `This one is from **level ${g.level}** up, you're level **${l}**. Chat a bit and come back before it ends 🧸`); }
     joined ? e.push(i.user.id) : e.splice(k, 1);
     db.run('UPDATE giveaways SET entrants = ? WHERE message = ?', JSON.stringify(e), g.message);
     await i.update({ components: [gwRow(e.length)] });

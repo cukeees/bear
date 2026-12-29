@@ -13,7 +13,7 @@ const CATS = {
   '🛡️ moderation': ['ban', 'unban', 'massban', 'kick', 'timeout', 'untimeout', 'warn', 'warnings', 'unwarn', 'case', 'note', 'purge', 'slowmode', 'lock', 'unlock', 'lockdown', 'nick', 'role', 'automod', 'protect', 'logs'],
   '👋 server setup': ['config', 'welcome', 'autorole', 'verify', 'rolepanel', 'ticket', 'levels', 'starboard', 'suggestions', 'tempvoice', 'counting', 'sticky', 'autoresponder', 'tag', 'schedule', 'birthday', 'channelrules', 'feed', 'auto'],
   '🎵 music': ['play', 'skip', 'pause', 'resume', 'stop', 'queue', 'nowplaying', 'volume', 'loop', 'shuffle', 'seek', 'remove', 'move', 'clearqueue', 'join', 'music'],
-  '☕ brew': ['brew', 'report', 'request'],
+  '☕ brew': ['np', 'charts', 'brew', 'report', 'request'],
   '🍪 levels & economy': ['rank', 'leaderboard', 'balance', 'daily', 'work', 'pay', 'bank', 'rob', 'gamble', 'shop', 'bake', 'profile'],
   '🎉 community': ['giveaway', 'poll', 'suggest', 'remind', 'afk', 'birthday', 'apply', 'confess', 'recap', 'reports'],
   '🧰 tools': ['help', 'about', 'info', 'emoji', 'snipe', 'embed', 'say', 'calc', 'timestamp', 'weather', 'dashboard'],

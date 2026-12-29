@@ -9,6 +9,7 @@ import { boxed } from '../cards.js';
 import { QUESTIONS } from '../questions.js';
 import { add } from './economy.js';
 import { brewActivity } from './brew.js';
+import { AUDIO } from '../library.js';
 import { signWithLive, dropLive, live } from './server.js';
 
 const HOUR = 3600e3, D = 24 * HOUR, FIRE = '🔥', PRIZE = 500;
@@ -32,6 +33,9 @@ export async function question(g, now) {
 
 /* ---- song of the week: Monday noon to Sunday 19:00 ---- */
 const SONG = /https?:\/\/(?:[a-z0-9-]+\.)*(?:spotify\.com|spotify\.link|youtube\.com|youtu\.be|soundcloud\.com|music\.apple\.com|deezer\.com|deezer\.page\.link|tidal\.com|bandcamp\.com)\/\S+/i;
+/** a file with sound. (1.13) Discord doesn't say "audio" for every m4a, so the name counts too. A voice message isn't a song */
+const isSound = a => !a.waveform && (/^audio\//.test(a.contentType || '') || AUDIO.has((String(a.name || '').match(/\.\w+$/) || [''])[0].toLowerCase()) && !/^video\/webm/.test(a.contentType || ''));
+export const isSong = m => SONG.test(m.content || '') || [...(m.attachments?.values?.() || [])].some(isSound);
 const weekOf = g => db.kvGet('week:' + g.id, null);
 export async function weekStart(g, now) {
   const c = chan(g, auto(g).songs), w = wall(now), old = weekOf(g); if (!c || old?.open || w.dow > 4 || w.hour < 12 || w.hour > 21) return false;
@@ -43,6 +47,13 @@ export async function weekStart(g, now) {
 export async function entry(g, channelId, id, user, np, m) {
   const w = weekOf(g); if (!w?.open || w.channel !== channelId || Date.now() > w.ends || w.entries.some(e => e.id === id) || w.entries.filter(e => e.user === user).length >= 10 || w.entries.length >= 300) return false;
   w.entries.push({ id, user, np: np ? 1 : 0 }); db.kvSet('week:' + g.id, w); if (m) await m.react(FIRE).catch(() => { }); return true;
+}
+// (1.13) songs that were posted while bear was off (or that it didn't recognize) join later. Once after every start
+const caught = new Set();
+export async function weekCatchUp(g) {
+  const w = weekOf(g), c = w?.open && chan(g, w.channel); if (!c || caught.has(w.message) || Date.now() > w.ends) return 0; const ms = [...(await c.messages.fetch({ limit: 100 })).values()]; caught.add(w.message); let n = 0;
+  for (const m of ms.reverse()) if (!m.author?.bot && !m.system && !m.webhookId && m.createdTimestamp > w.started && isSong(m) && await entry(g, c.id, m.id, m.author.id, false, m)) n++;
+  if (n) log.info(`[auto] song of the week: ${n} more joined`); return n;
 }
 async function votes(c, e) {
   const m = await c.messages.fetch({ message: e.id, force: true }).catch(() => null); if (!m) return null;
@@ -66,9 +77,11 @@ export function listeners(g) {
   const out = []; for (const p of g.presences?.cache?.values() || []) { const a = brewActivity({ presence: p }); if (a?.title) out.push({ ...a, user: p.userId }); } return out.sort((a, b) => (a.user < b.user ? -1 : 1));
 }
 export function liveView(g, pictures = true) {
-  const l = listeners(g), w = weekOf(g), name = x => esc(cut(g.members.cache.get(x.user)?.displayName || 'someone', 40)), line = x => `**${esc(cut(x.title, 80))}**${x.artist ? ` · ${esc(cut(x.artist, 60))}` : ''}\n-# ${name(x)}`, t = content => ({ type: 10, content });
+  const all = listeners(g), w = weekOf(g), one = u => esc(cut(g.members.cache.get(u)?.displayName || 'someone', 40)), k = x => `${x.title}|${x.artist || ''}`.toLowerCase(), l = []; // (1.13) the same song at the same time: one line, both names
+  for (const x of all) { const y = l.find(z => k(z) === k(x)); if (y) { y.users.push(x.user); y.cover ||= x.cover; } else l.push({ ...x, users: [x.user] }); }
+  const name = x => x.users.length > 1 ? `${x.users.slice(0, 3).map(one).join(', ')}${x.users.length > 3 ? ` and ${x.users.length - 3} more` : ''} · same song 💗` : one(x.user), line = x => `**${esc(cut(x.title, 80))}**${x.artist ? ` · ${esc(cut(x.artist, 60))}` : ''}\n-# ${name(x)}`, t = content => ({ type: 10, content });
   const rows = l.slice(0, 8).map(x => pictures && /^https:/.test(x.cover || '') ? { type: 9, components: [t(line(x))], accessory: { type: 11, media: { url: x.cover } } } : t(line(x)));
-  const parts = [t(`### 🎧 listening right now${l.length ? ` · ${l.length}` : ''}`), ...(rows.length ? rows : [t('nobody at the moment. put something on and you\'re in here\n-# Brew shows up when it\'s in your Discord status')]), ...(l.length > 8 ? [t(`-# and ${l.length - 8} more`)] : [])];
+  const parts = [t(`### 🎧 listening right now${all.length ? ` · ${all.length}` : ''}`), ...(rows.length ? rows : [t('nobody at the moment. put something on and you\'re in here\n-# Brew shows up when it\'s in your Discord status')]), ...(l.length > 8 ? [t(`-# and ${l.length - 8} more`)] : [])];
   if (w?.open && w.channel === auto(g).live) parts.push(t(`🏆 song of the week: **${w.entries.length}** ${w.entries.length === 1 ? 'song' : 'songs'} so far, ends ${ts(w.ends)}`));
   return { flags: 32768, components: [{ type: 17, accent_color: COLOR.pink, components: parts }], allowedMentions: { parse: [] } };
 }
@@ -118,7 +131,7 @@ const running = new Set();
 export async function tick(now = Date.now()) {
   for (const g of B.client.guilds.cache.values()) {
     if (running.has(g.id)) continue; running.add(g.id);
-    try { for (const [n, f] of Object.entries({ weekEnd, weekStart, question, live: liveTick, summary, helper })) await f(g, now).catch(e => log.warn(`[auto] ${n}:`, e.message)); } finally { running.delete(g.id); }
+    try { for (const [n, f] of Object.entries({ weekEnd, weekStart, weekCatchUp, question, live: liveTick, summary, helper })) await f(g, now).catch(e => log.warn(`[auto] ${n}:`, e.message)); } finally { running.delete(g.id); }
   }
 }
 const WHAT = { question: ['💭 question of the day', 'between 15:00 and 21:00, when nobody wrote for three hours'], songs: ['🏆 song of the week', 'Monday to Sunday 19:00, the most 🔥 wins'], live: ['🎧 listening right now', 'a list that stays under the sign'], summary: ['📬 weekly summary', 'Mondays after 10:00, a DM to the owner'], helper: ['⏰ quiet helper', 'a DM to the owner after a day without an answer'] };
@@ -136,7 +149,7 @@ export function register() {
   B.on('messageCreate', async m => {
     if (!m.guild || m.author.bot || m.system || m.webhookId) return; const c = m.channel?.isThread?.() ? m.channel.parentId : m.channelId;
     if (c) db.run('INSERT INTO chanstats (guild, channel, day, n) VALUES (?, ?, ?, 1) ON CONFLICT (guild, channel, day) DO UPDATE SET n = n + 1', m.guild.id, c, DAY());
-    if (auto(m.guild).songs === m.channelId && (SONG.test(m.content || '') || [...(m.attachments?.values?.() || [])].some(a => /^audio\//.test(a.contentType || '')))) await entry(m.guild, m.channelId, m.id, m.author.id, false, m);
+    if (auto(m.guild).songs === m.channelId && isSong(m)) await entry(m.guild, m.channelId, m.id, m.author.id, false, m);
   });
   B.on('guildMemberRemove', m => { if (m.user?.bot) return; db.kvSet('left:' + m.guild.id, [...db.kvGet('left:' + m.guild.id, []).filter(x => Date.now() - x.at < 14 * D), { n: m.displayName || m.user.username, at: Date.now() }].slice(-200)); });
   B.every(60e3, () => tick(), 'auto'); B.every(D, () => { db.run('DELETE FROM chanstats WHERE day < ?', dayBack(Date.now(), 60)); }, 'channel numbers');
